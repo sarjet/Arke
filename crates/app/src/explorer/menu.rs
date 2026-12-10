@@ -174,6 +174,8 @@ pub(crate) enum MenuCommand {
     ImportSettings,
     /// Path bar: copy the address as plain text, without quotes.
     CopyAddress,
+    /// Path bar: arm this folder for the next Open, Save or Select Folder dialog.
+    QuickSwitch,
     /// Path bar: switch to typing a path.
     EditAddress,
     /// Path bar: clear visited-folder history (used by Ctrl+T and path autocomplete).

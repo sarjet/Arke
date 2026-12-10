@@ -1388,6 +1388,17 @@ path.edit_tip:
   ru: "Нажмите, чтобы ввести путь (Ctrl+L)"
   fr: "Cliquez pour saisir un chemin (Ctrl+L)"
   ko: "클릭하여 경로 입력 (Ctrl+L)"
+path.quick_switch_armed:
+  en: "Quick switch ready: the next Open, Save or Select Folder dialog will go to %{path}"
+  zh-TW: "快速切換已就緒：下一個開啟／儲存／選取資料夾對話框將切換到 %{path}"
+  zh-CN: "快速切换已就绪：下一个打开／保存／选择文件夹对话框将切换到 %{path}"
+  de: "Schnellwechsel bereit: Der nächste Öffnen-, Speichern- oder Ordnerdialog wechselt zu %{path}"
+  es: "Cambio rápido listo: el próximo diálogo Abrir, Guardar o Seleccionar carpeta irá a %{path}"
+  pt-BR: "Troca rápida pronta: a próxima caixa Abrir, Salvar ou Selecionar pasta irá para %{path}"
+  ja: "クイック切り替えの準備完了：次に開く「開く／保存／フォルダーの選択」ダイアログが %{path} に移動します"
+  ru: "Быстрый переход готов: следующий диалог открытия, сохранения или выбора папки перейдёт в %{path}"
+  fr: "Bascule rapide prête : la prochaine boîte Ouvrir, Enregistrer ou Sélectionner un dossier ira vers %{path}"
+  ko: "빠른 전환 준비됨: 다음 열기/저장/폴더 선택 대화 상자가 %{path}(으)로 이동합니다"
 path.no_folders:
   en: No folders
   zh-TW: 沒有資料夾

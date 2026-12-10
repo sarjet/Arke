@@ -40,6 +40,7 @@ pub mod process;
 pub mod program_drop;
 pub(crate) mod purge;
 pub mod quick_access;
+pub mod quick_switch;
 pub mod recycle;
 pub mod redirection_guard;
 pub mod registry;

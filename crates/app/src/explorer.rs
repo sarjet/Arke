@@ -60,6 +60,7 @@ mod path_bar;
 mod path_edit;
 pub(crate) mod photos;
 mod preview;
+mod quick_switch;
 mod refresh_flash;
 #[cfg(test)]
 pub(crate) use refresh_flash::TINT as REFRESH_TINT;

@@ -151,6 +151,7 @@ impl Explorer {
             C::CopyPath => self.copy_paths(&targets),
             C::CopyRelativePath => self.copy_relative_paths(&targets),
             C::CopyAddress => self.copy_address(&targets),
+            C::QuickSwitch => self.arm_quick_switch(cx),
             C::EditAddress => self.start_edit_path(window, cx),
             C::ClearHistory => {
                 crate::settings::SettingsStore::global(cx)

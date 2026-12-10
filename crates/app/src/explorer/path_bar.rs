@@ -1200,6 +1200,9 @@ impl Explorer {
         bar.cursor_text()
             .hover(|s| s.border_color(theme::line()))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                // Clicking the bar also arms this folder for the next Open/Save dialog, before the
+                // box opens to type in: switching to a dialog instead leaves it armed.
+                this.arm_quick_switch(cx);
                 this.start_edit_path(window, cx);
             }))
             // Right click: copy address, copy path, edit address, clear history. Not on Home,
@@ -1807,6 +1810,12 @@ fn crumb_piece(
             let target = target.clone();
             move |this, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();
+                // The folder already open: don't reload it, but arm it for the next dialog, as a
+                // click on the bar's current path does.
+                if is_last {
+                    this.arm_quick_switch(cx);
+                    return;
+                }
                 // Ctrl: a new tab (in front with Shift too), as a link in a browser (#291).
                 if e.modifiers().control {
                     cx.emit(super::ExplorerEvent::OpenInNewTab {

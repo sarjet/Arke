@@ -1044,6 +1044,17 @@ menu.copy_as_path:
   ru: "Копировать как путь"
   fr: "Copier en tant que chemin"
   ko: "경로로 복사"
+menu.quick_switch:
+  en: Use this folder in the next Open or Save dialog
+  zh-TW: 在下一個開啟／儲存對話方塊中使用此資料夾
+  zh-CN: 在下一个打开／保存对话框中使用此文件夹
+  de: Diesen Ordner im nächsten Öffnen- oder Speichern-Dialog verwenden
+  es: Usar esta carpeta en el próximo diálogo Abrir o Guardar
+  pt-BR: Usar esta pasta na próxima caixa Abrir ou Salvar
+  ja: 次に開く「開く／保存」ダイアログでこのフォルダーを使う
+  ru: "Использовать эту папку в следующем диалоге открытия или сохранения"
+  fr: "Utiliser ce dossier dans la prochaine boîte Ouvrir ou Enregistrer"
+  ko: "다음 열기/저장 대화 상자에서 이 폴더 사용"
 menu.edit_address:
   en: Edit address
   zh-TW: 編輯位址

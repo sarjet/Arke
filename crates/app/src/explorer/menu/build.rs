@@ -886,6 +886,11 @@ impl Explorer {
                 C::CopyPath,
             ),
             item(
+                lab("quick_switch", t!("menu.quick_switch")),
+                None,
+                C::QuickSwitch,
+            ),
+            item(
                 lab("edit_address", t!("menu.edit_address")),
                 Some("Ctrl+L"),
                 C::EditAddress,
