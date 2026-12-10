@@ -296,6 +296,8 @@ impl Sidebar {
                         }
                         self.drop_in(SidebarSection::Favorites, &mut items, offset + start);
                     }
+                    // "📁目录集合", right under the Shelf.
+                    items.extend(self.render_collections(cx));
                     pins_end = Some(items.len());
                 }
                 Item::ThisPc => {

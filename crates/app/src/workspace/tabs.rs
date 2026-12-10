@@ -592,7 +592,7 @@ impl Workspace {
     /// Closes the unpinned tabs among `doomed` (ids). The active tab stays active if it's still
     /// open, else the tab `fallback` is (or the first). Closed tabs can be restored with
     /// Ctrl+Shift+T.
-    fn close_tabs_by_id(
+    pub(super) fn close_tabs_by_id(
         &mut self,
         doomed: &[u64],
         fallback: Option<u64>,

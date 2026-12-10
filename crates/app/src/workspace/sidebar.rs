@@ -43,6 +43,7 @@ use super::tabdrag::PlaceRow;
 use gpui::px;
 
 mod actions;
+mod collections;
 mod favorites;
 mod layout;
 mod menu;
@@ -379,6 +380,8 @@ pub(crate) struct Sidebar {
     pub(super) favorite_drag: super::tabdrag::FavoriteDrag,
     /// The shelf's items are shown in the sidebar.
     pub(super) shelf_open: bool,
+    /// The "📁目录集合" row under the Shelf is open.
+    collections_open: bool,
     /// Ctrl+B or the button just expanded the sidebar: it slides out from the column of icons
     /// (see `Sidebar::render_full_sidebar`).
     pub(super) expand_cue: crate::motion::Cue,
@@ -483,6 +486,7 @@ impl Sidebar {
             places_divider: None,
             favorite_drag: super::tabdrag::FavoriteDrag::default(),
             shelf_open: false,
+            collections_open: true,
             expand_cue: crate::motion::Cue::default(),
             places_scroll: ScrollHandle::new(),
             tabs_scroll: ScrollHandle::new(),
@@ -908,6 +912,14 @@ impl Workspace {
                     )
                 })
                 .collect();
+            // A tab named by this window (a folder collection's `text`) shows that, then a pinned
+            // tab's own name over it.
+            if let Some(title) = &tab.title
+                && let [only] = titles.as_mut_slice()
+                && pages.first().is_some_and(Option::is_none)
+            {
+                *only = title.clone();
+            }
             // A pinned tab's own name takes the place of its folder's.
             if let Some(name) = Self::own_name(tab)
                 && let [only] = titles.as_mut_slice()

@@ -694,7 +694,7 @@ impl Explorer {
     /// thread. Shortcuts (`.lnk`) to folders open in Arke instead of Explorer. A file whose type
     /// Windows opens with Arke itself isn't handed over: that would only start Arke with it again,
     /// over and over (#913); the tab says so instead.
-    pub(super) fn open_file(&self, path: PathBuf, cx: &mut App) {
+    pub(crate) fn open_file(&self, path: PathBuf, cx: &mut App) {
         // Opened files rank first among same-name results in "This PC" search.
         crate::search_history::SearchHistory::record(&path, false, cx);
         let shell = Arc::clone(&self.services.shell);

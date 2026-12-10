@@ -68,6 +68,7 @@ mod caption;
 mod child_hosts;
 mod cli;
 mod cloud_places;
+mod collections;
 mod commands;
 mod crashlog;
 mod explorer;
@@ -471,6 +472,8 @@ fn app_main(mut args: Args) {
             },
             cx,
         );
+        // The sidebar's folder collections (`arke-setting.yaml`), read once at startup.
+        collections::init();
         // Keys, with the shortcuts changed in Settings
         commands::init(&store, cx);
         // Per-folder views, next to the settings file; benchmarks keep them in memory only

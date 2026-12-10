@@ -27,6 +27,7 @@ use crate::settings::{SettingsStore, TabLayout};
 use crate::theme::{self, UiFont as _};
 
 mod arrange;
+mod collections;
 mod dialogs;
 mod drag_watch;
 mod edit_layout;
@@ -208,6 +209,9 @@ struct Tab {
     /// A pinned tab's own name, shown instead of its folder's and saved with the pin. Only
     /// meaningful while `pinned`; `None` shows the folder's name.
     name: Option<String>,
+    /// A title this window gave the tab (a folder collection's `text`), shown instead of the
+    /// folder's name. Runtime only: not saved with the session.
+    title: Option<gpui::SharedString>,
     /// Dual pane: synchronized browsing.
     synced: bool,
     /// Dual pane: folder comparison is on (the marks live on each pane).
@@ -232,6 +236,7 @@ impl Tab {
             ratio: 0.5,
             pinned: false,
             name: None,
+            title: None,
             synced: false,
             compare: None,
         }
