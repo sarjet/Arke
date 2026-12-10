@@ -48,6 +48,13 @@ impl Explorer {
         .detach();
     }
 
+    /// The pane went to `path`: an armed quick switch follows it, so the dialog goes to the
+    /// folder the user is looking at now, not the one they were at when they clicked. Nothing
+    /// happens when no folder is armed.
+    pub(crate) fn quick_switch_follow(&self, path: &Path) {
+        arke_platform::windows::quick_switch::retarget(path);
+    }
+
     /// Whether the path bar armed a folder in the last [`SHOWN`] seconds.
     pub(crate) fn quick_switch_shown(&self) -> bool {
         self.quick_switch_at.is_some_and(|at| at.elapsed() < SHOWN)

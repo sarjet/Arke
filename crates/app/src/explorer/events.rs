@@ -630,6 +630,9 @@ impl Explorer {
             pending.generation,
             sorted_by,
         ));
+        // An armed quick switch follows the pane: a place picked in the sidebar, Up or a folder
+        // opened, and the next file dialog goes where the user is now (`quick_switch.rs`).
+        self.quick_switch_follow(path);
         self.filter.result = None;
         self.show_loading = false;
         self.loading_task = None;

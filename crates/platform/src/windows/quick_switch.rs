@@ -85,6 +85,28 @@ pub fn arm(path: &Path) -> bool {
     true
 }
 
+/// Moves an armed folder to `path` (the pane went elsewhere: a place in the sidebar, Up, a
+/// folder opened): the dialog the arm is for should follow where the user is now, not where they
+/// were when they clicked. The arm keeps its deadline. No-op when nothing is armed.
+pub fn retarget(path: &Path) -> bool {
+    if path.as_os_str().is_empty() {
+        return false;
+    }
+    let mut armed = ARMED.lock();
+    let Some(a) = armed.as_mut() else {
+        return false;
+    };
+    a.path = path.to_path_buf();
+    // The watcher reads the path once per arm, so a new sequence makes it start over with this
+    // one (and re-enters any dialog in front with the new folder).
+    a.seq = NEXT_SEQ.fetch_add(1, Ordering::Relaxed);
+    a.attempts = 0;
+    drop(armed);
+    WAKE.notify_one();
+    log::debug!("quick switch: retargeted to {}", path.display());
+    true
+}
+
 /// Drops an armed folder, if any.
 pub fn disarm() {
     let mut armed = ARMED.lock();
