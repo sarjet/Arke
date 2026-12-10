@@ -935,6 +935,11 @@ pub(crate) struct Explorer {
     list_focus: FocusHandle,
     /// The path bar: its text box, folder menus and autocomplete (`path_bar.rs` keeps it).
     path_bar: path_bar::PathBar,
+    /// When the path bar armed the folder for the next file dialog: the small 🔃 beside "Edit
+    /// layout" shows for `quick_switch::SHOWN` after it (`quick_switch.rs`).
+    quick_switch_at: Option<Instant>,
+    /// The arm that timer belongs to, so a stale timer doesn't hide a newer one's 🔃.
+    quick_switch_arm: u64,
     /// Marquee selection in progress.
     marquee: Option<marquee::Marquee>,
     list_bounds: marquee::ListBounds,
@@ -1328,6 +1333,8 @@ impl Explorer {
             scroll: UniformListScrollHandle::new(),
             list_focus,
             path_bar: path_bar::PathBar::new(path_input),
+            quick_switch_at: None,
+            quick_switch_arm: 0,
             marquee: None,
             list_bounds: marquee::ListBounds::default(),
             row_slots: view::RowSlots::new(),

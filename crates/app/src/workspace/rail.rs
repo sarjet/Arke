@@ -381,6 +381,9 @@ impl Sidebar {
         let (can_back, can_forward, can_refresh) = view.read(cx).nav_state();
         // With animations off, a refresh that just landed tints the button instead (#612).
         let refreshed = view.read(cx).refresh_tinted();
+        // The path bar armed a folder for the next file dialog: a small 🔃 beside "Edit layout"
+        // says so for a moment (`explorer/quick_switch.rs`).
+        let quick_switch = view.read(cx).quick_switch_shown();
         let nav = move |run: fn(&mut Explorer, &mut Window, &mut Context<Explorer>)| {
             let view = view.clone();
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -449,6 +452,9 @@ impl Sidebar {
             } else {
                 el
             });
+            if quick_switch && !editing && item == crate::layout::Item::EditLayout {
+                buttons.push(Self::quick_switch_icon());
+            }
         }
         Some(
             marks::mark(div(), Mark::SidebarTop)
@@ -482,6 +488,24 @@ impl Sidebar {
                         .child(Workspace::sidebar_toggle(self.workspace.clone())),
                 ),
         )
+    }
+
+    /// The small 🔃 beside "Edit layout": the path bar armed a folder for the next Open, Save or
+    /// Select Folder dialog, and the icon says so for a few seconds
+    /// (`explorer/quick_switch.rs`). The arm itself is one-shot.
+    fn quick_switch_icon() -> AnyElement {
+        div()
+            .id("quick-switch-armed")
+            .debug_selector(|| "quick-switch-armed".to_owned())
+            .flex_none()
+            .size(px(22.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(theme::fs_12())
+            .text_color(theme::text_muted())
+            .child("🔃")
+            .into_any_element()
     }
 
     /// The buttons of the sidebar's top row a narrow sidebar has room for, beside the mark and the
