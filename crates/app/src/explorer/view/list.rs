@@ -1497,6 +1497,9 @@ impl Explorer {
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     window.focus(&this.list_focus, cx);
+                    // Clicking the file area points the next file dialog at this folder, as a
+                    // click on the path bar does (`explorer/quick_switch.rs`).
+                    this.arm_quick_switch(window, cx);
                     // Double click on empty space goes up (setting, off by default); presses on
                     // items are handled by the row.
                     let up = is_double_click(e.click_count)

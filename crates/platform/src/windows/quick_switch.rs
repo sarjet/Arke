@@ -8,10 +8,10 @@
 //! own file pickers. The dialog's own state (a file name already typed in it, the file type) is
 //! left alone.
 //!
-//! An arm lasts [`ARM_FOR`], and only a file dialog taking the foreground triggers a switch: a
-//! dialog that was already in front when the path was clicked is left alone (the user is coming
-//! back to it). Only `#32770` windows carrying the shell's `DirectUIHWND` and `ComboBoxEx32`
-//! children are touched, so other programs' message boxes are never typed into.
+//! An arm lasts [`ARM_FOR`]. A dialog that is already open is switched when it takes the
+//! foreground, or right away when it already has it (clicking the file area, then an open dialog
+//! that is still in front, works). Only `#32770` windows carrying the shell's `DirectUIHWND` and
+//! `ComboBoxEx32` children are touched, so other programs' message boxes are never typed into.
 //!
 //! The dialog is driven with synthetic keyboard input rather than UI Automation or injection:
 //! Alt+D is the file dialog's own accelerator for its address bar, and the address bar's edit is
@@ -48,12 +48,10 @@ const SETTLE: Duration = Duration::from_millis(140);
 /// How many dialogs in a row are tried for one arm before it is given up.
 const ATTEMPTS: u8 = 3;
 
-/// The armed folder and the foreground window at the moment it was armed (a window handle as an
-/// `isize`, so the state can live in a static).
+/// The armed folder and when it was armed.
 struct Armed {
     path: PathBuf,
     at: Instant,
-    foreground: isize,
     seq: u64,
     attempts: u8,
 }
@@ -71,14 +69,12 @@ pub fn arm(path: &Path) -> bool {
     if path.as_os_str().is_empty() {
         return false;
     }
-    let foreground = unsafe { GetForegroundWindow() }.0 as isize;
     let seq = NEXT_SEQ.fetch_add(1, Ordering::Relaxed);
     {
         let mut armed = ARMED.lock();
         *armed = Some(Armed {
             path: path.to_path_buf(),
             at: Instant::now(),
-            foreground,
             seq,
             attempts: 0,
         });
@@ -112,11 +108,11 @@ fn start() {
 /// types the folder into it, and disarms.
 fn worker() {
     loop {
-        let (path, seq, start, at) = {
+        let (path, seq, at) = {
             let mut armed = ARMED.lock();
             loop {
                 if let Some(a) = armed.as_ref() {
-                    break (a.path.clone(), a.seq, a.foreground, a.at);
+                    break (a.path.clone(), a.seq, a.at);
                 }
                 // A timeout, so an arm that raced the wait is still seen.
                 WAKE.wait_for(&mut armed, Duration::from_secs(1));
@@ -156,10 +152,9 @@ fn worker() {
                 candidate = None;
                 continue;
             }
-            if foreground == 0 || foreground == start || !is_file_dialog(foreground) {
+            if foreground == 0 || !is_file_dialog(foreground) {
                 candidate = None;
-                // Not a file dialog (or the window the arm started from): the next file dialog,
-                // even the same one, is entered afresh.
+                // Not a file dialog: the next one, even the same one later, is entered afresh.
                 handled = None;
                 continue;
             }
