@@ -6,21 +6,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{Context, SharedString, Window};
+use gpui::{Context, Window};
 
 use super::Workspace;
 
-/// One tab as it was before a collection replaced the tabs: its folder and the title it had.
-#[derive(Clone)]
-pub(super) struct UndoableTab {
-    pub(super) path: PathBuf,
-    pub(super) title: Option<SharedString>,
-}
-
-/// The tabs a collection replaced, for the "pop" button that brings them back.
+/// The folders a collection replaced, for the "pop" button that brings them back (the folders
+/// only, as clicked before the collection; nothing about their tabs).
 #[derive(Clone)]
 pub(super) struct CollectionUndo {
-    pub(super) tabs: Vec<UndoableTab>,
+    pub(super) paths: Vec<PathBuf>,
     pub(super) active: usize,
 }
 
@@ -37,8 +31,8 @@ impl Workspace {
         let Some(collection) = crate::collections::all().get(ix).cloned() else {
             return;
         };
-        // What the tabs were, for "pop": the button restores this set.
-        let mut previous: Vec<UndoableTab> = Vec::new();
+        // The folders open before this click, for "pop" (it restores just these folders).
+        let mut previous: Vec<PathBuf> = Vec::new();
         let mut previous_active = 0;
         for (i, tab) in self.tabs.iter().enumerate() {
             let Some(path) = tab.panes[tab.active_pane]
@@ -52,10 +46,7 @@ impl Workspace {
             if i == self.active {
                 previous_active = previous.len();
             }
-            previous.push(UndoableTab {
-                path,
-                title: tab.title.clone(),
-            });
+            previous.push(path);
         }
         let old: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
         let mut front: Option<u64> = None;
@@ -87,22 +78,26 @@ impl Workspace {
             if entry.is_dir {
                 continue;
             }
-            // A file: its folder comes forward with it selected ("定位"), and the file opens.
+            // A file: its folder comes forward with it selected ("定位"), and the file opens —
+            // only if it is there, so Windows never pops up "can't find the file" (the tab's ✖
+            // already says so).
             if let Some(name) = entry.path.file_name() {
                 let name: Arc<str> = Arc::from(name.to_string_lossy().as_ref());
                 view.update(cx, |explorer, cx| {
                     explorer.select_in_folder(&dir, vec![name], cx);
                 });
             }
-            let file = entry.path.clone();
-            view.update(cx, |explorer, cx| explorer.open_file(file, cx));
+            if entry.exists {
+                let file = entry.path.clone();
+                view.update(cx, |explorer, cx| explorer.open_file(file, cx));
+            }
         }
         if opened == 0 {
             return;
         }
         if !previous.is_empty() {
             self.collection_undo = Some(CollectionUndo {
-                tabs: previous,
+                paths: previous,
                 active: previous_active,
             });
         }
@@ -125,14 +120,11 @@ impl Workspace {
         let mut front: Option<u64> = None;
         let mut first: Option<u64> = None;
         let mut opened = 0usize;
-        for (i, saved) in undo.tabs.iter().enumerate() {
-            let at = self.insert_tab(saved.path.clone(), self.tabs.len(), false, window, cx);
+        for (i, path) in undo.paths.iter().enumerate() {
+            let at = self.insert_tab(path.clone(), self.tabs.len(), false, window, cx);
             opened += 1;
             let id = self.tabs[at].id;
             first.get_or_insert(id);
-            if let Some(title) = &saved.title {
-                self.tabs[at].title = Some(title.clone());
-            }
             if i == undo.active {
                 front = Some(id);
             }
