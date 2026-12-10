@@ -3,11 +3,26 @@
 //! its folder with itself selected and opened with its program. The data and the file format are
 //! `crate::collections`'s.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{Context, Window};
+use gpui::{Context, SharedString, Window};
 
 use super::Workspace;
+
+/// One tab as it was before a collection replaced the tabs: its folder and the title it had.
+#[derive(Clone)]
+pub(super) struct UndoableTab {
+    pub(super) path: PathBuf,
+    pub(super) title: Option<SharedString>,
+}
+
+/// The tabs a collection replaced, for the "pop" button that brings them back.
+#[derive(Clone)]
+pub(super) struct CollectionUndo {
+    pub(super) tabs: Vec<UndoableTab>,
+    pub(super) active: usize,
+}
 
 impl Workspace {
     /// One of the sidebar's collection buttons: closes the tabs open now (pinned tabs stay, as
@@ -22,6 +37,26 @@ impl Workspace {
         let Some(collection) = crate::collections::all().get(ix).cloned() else {
             return;
         };
+        // What the tabs were, for "pop": the button restores this set.
+        let mut previous: Vec<UndoableTab> = Vec::new();
+        let mut previous_active = 0;
+        for (i, tab) in self.tabs.iter().enumerate() {
+            let Some(path) = tab.panes[tab.active_pane]
+                .view
+                .read(cx)
+                .display_path()
+                .map(std::path::Path::to_path_buf)
+            else {
+                continue;
+            };
+            if i == self.active {
+                previous_active = previous.len();
+            }
+            previous.push(UndoableTab {
+                path,
+                title: tab.title.clone(),
+            });
+        }
         let old: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
         let mut front: Option<u64> = None;
         let mut first: Option<u64> = None;
@@ -65,7 +100,46 @@ impl Workspace {
         if opened == 0 {
             return;
         }
+        if !previous.is_empty() {
+            self.collection_undo = Some(CollectionUndo {
+                tabs: previous,
+                active: previous_active,
+            });
+        }
         // The tabs that were open before the collection's go away; the collection's stay.
+        self.close_tabs_by_id(&old, first, window, cx);
+        if let Some(id) = front.or(first)
+            && let Some(at) = self.tabs.iter().position(|t| t.id == id)
+        {
+            self.activate(at, window, cx);
+        }
+    }
+
+    /// The "pop" button: closes the collection's tabs and brings back the tabs the last
+    /// collection replaced (their folders, titles and which one was in front).
+    pub(super) fn pop_collection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(undo) = self.collection_undo.take() else {
+            return;
+        };
+        let old: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
+        let mut front: Option<u64> = None;
+        let mut first: Option<u64> = None;
+        let mut opened = 0usize;
+        for (i, saved) in undo.tabs.iter().enumerate() {
+            let at = self.insert_tab(saved.path.clone(), self.tabs.len(), false, window, cx);
+            opened += 1;
+            let id = self.tabs[at].id;
+            first.get_or_insert(id);
+            if let Some(title) = &saved.title {
+                self.tabs[at].title = Some(title.clone());
+            }
+            if i == undo.active {
+                front = Some(id);
+            }
+        }
+        if opened == 0 {
+            return;
+        }
         self.close_tabs_by_id(&old, first, window, cx);
         if let Some(id) = front.or(first)
             && let Some(at) = self.tabs.iter().position(|t| t.id == id)

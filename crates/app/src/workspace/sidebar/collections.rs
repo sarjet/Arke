@@ -81,6 +81,32 @@ impl Sidebar {
             return rows;
         }
         let mut buttons: Vec<AnyElement> = Vec::new();
+        // "pop", first: back to the tabs the last collection replaced (C:\ and D:\, say).
+        let can_pop = self
+            .workspace
+            .upgrade()
+            .is_some_and(|ws| ws.read(cx).collection_undo.is_some());
+        if can_pop {
+            buttons.push(
+                div()
+                    .id("collection-pop")
+                    .debug_selector(|| "collection-pop".to_owned())
+                    .px(theme::s_6())
+                    .py(theme::s_2())
+                    .rounded(theme::r_4())
+                    .text_size(theme::fs_12())
+                    .text_color(theme::text_muted())
+                    .whitespace_nowrap()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
+                    .child("pop")
+                    .tooltip(crate::workspace::tooltip("还原上一次的标签页".to_owned()))
+                    .on_click(self.on_window(|ws, _: &ClickEvent, window, cx| {
+                        ws.pop_collection(window, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
         for (ix, collection) in collections.iter().enumerate() {
             buttons.push(
                 div()

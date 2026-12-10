@@ -389,6 +389,8 @@ pub(crate) struct Workspace {
     services: Services,
     tabs: Vec<Tab>,
     pub(crate) active: usize,
+    /// The tabs a folder collection replaced, for its "pop" button.
+    collection_undo: Option<collections::CollectionUndo>,
     /// Recently closed tabs, newest last (Ctrl+Shift+T).
     closed: Vec<tabs::ClosedTab>,
     /// The sidebar's own state: trees, menu, scrolling, keyboard, peek (`sidebar.rs` keeps it).
@@ -643,6 +645,7 @@ impl Workspace {
             closed: Vec::new(),
             services,
             tabs: Vec::new(),
+            collection_undo: None,
             active: 0,
             sidebar,
             menu: None,
