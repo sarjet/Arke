@@ -9,7 +9,6 @@ use gpui::{App, Context, Entity, Focusable, KeyDownEvent, Window};
 
 use super::{CloseTab, NewTab, NewWindow, NextTab, PrevTab, ReopenClosedTab, Tab, Workspace, home};
 use crate::explorer::Explorer;
-use crate::settings::SettingsStore;
 
 /// Closed tabs remembered for Ctrl+Shift+T.
 const CLOSED_TABS_MAX: usize = 20;
@@ -346,20 +345,13 @@ impl Workspace {
             return;
         }
         if self.tabs.len() == 1 {
-            // By default the last tab closes the window, like File Explorer and browsers (#98).
-            // The session keeps it, Home included, for the next start. The setting can keep the
-            // window and show Home instead (#253, #255).
-            if SettingsStore::global(cx).read(cx).settings.last_tab
-                == crate::settings::LastTabAction::Home
-            {
-                // Already on Home: there is nothing left to close.
-                if !self.home_open() {
-                    self.remember_closed(ix, cx);
-                    self.open_home_fresh(false, true, window, cx);
-                }
-                return;
+            // This build never quits when the last tab closes (a folder collection can replace
+            // every tab): the window stays and shows Home. The `last_tab` setting is kept for
+            // settings files from other builds, but closing the last tab always lands on Home.
+            if !self.home_open() {
+                self.remember_closed(ix, cx);
+                self.open_home_fresh(false, true, window, cx);
             }
-            window.remove_window();
             return;
         }
         self.remember_closed(ix, cx);

@@ -31,7 +31,7 @@ use serde::Deserialize;
 pub(crate) struct Collection {
     /// What the button says (`text`, or `name` when that is empty).
     pub(crate) text: String,
-    /// The entry whose tab comes to the front (clamped to the entries that exist).
+    /// The entry whose tab comes to the front.
     pub(crate) default: usize,
     pub(crate) entries: Vec<Entry>,
 }
@@ -42,7 +42,11 @@ pub(crate) struct Entry {
     /// The tab's title (`text` with the placeholders filled in).
     pub(crate) text: String,
     pub(crate) path: PathBuf,
+    /// Whether it is a folder. A missing place is taken as a folder unless its name has an
+    /// extension (then it is a file), so a missing folder opens as itself and not as its parent.
     pub(crate) is_dir: bool,
+    /// The place is there now (shown as ☑️/✖ on the button).
+    pub(crate) exists: bool,
 }
 
 static COLLECTIONS: OnceLock<Vec<Collection>> = OnceLock::new();
@@ -186,9 +190,17 @@ fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
             };
             // Lexical (the place may not exist yet): no disk read here beyond the file type below.
             let path = std::path::absolute(&path).unwrap_or(path);
-            let is_dir = path.is_dir();
+            let exists = path.exists();
+            // A missing place is a folder unless its name has an extension, so a missing folder
+            // opens as itself instead of as its parent.
+            let is_dir = path.is_dir() || (!exists && path.extension().is_none());
             let text = fill(&entry.text, &path, is_dir);
-            Some(Entry { text, path, is_dir })
+            Some(Entry {
+                text,
+                path,
+                is_dir,
+                exists,
+            })
         })
         .collect();
     if entries.is_empty() {

@@ -27,16 +27,8 @@ impl Workspace {
         let mut first: Option<u64> = None;
         let mut opened = 0usize;
         for (i, entry) in collection.entries.iter().enumerate() {
-            // A missing place is skipped (a drive not plugged in, a folder renamed).
-            if entry.is_dir {
-                if !entry.path.is_dir() {
-                    log::debug!("collections: {} is gone", entry.path.display());
-                    continue;
-                }
-            } else if entry.path.parent().is_none_or(|p| !p.is_dir()) {
-                log::debug!("collections: {} is gone", entry.path.display());
-                continue;
-            }
+            // A missing place is opened too (Arke shows its error page): the click always changes
+            // the tabs, and the button's ✖ says the place is gone.
             let dir = if entry.is_dir {
                 entry.path.clone()
             } else {
@@ -52,10 +44,10 @@ impl Workspace {
             if i == collection.default {
                 front = Some(id);
             }
-            // The tab says what the file's entry says ("📂[t51] dir1"), not just the folder's name.
-            if !entry.text.trim().is_empty() {
-                self.tabs[at].title = Some(entry.text.clone().into());
-            }
+            // The tab says what the file's entry says ("📂[t51] dir1"), not just the folder's
+            // name, with ☑️ or ✖ in front of it for whether the place is there.
+            let mark = if entry.exists { "☑️" } else { "✖" };
+            self.tabs[at].title = Some(format!("{mark} {}", entry.text).into());
             let view = self.tabs[at].panes[self.tabs[at].active_pane].view.clone();
             if entry.is_dir {
                 continue;

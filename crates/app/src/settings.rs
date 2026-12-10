@@ -222,10 +222,11 @@ pub(crate) enum NewTabAction {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum LastTabAction {
-    /// The window closes, as in File Explorer and browsers (#98).
-    #[default]
+    /// The window closes, as in File Explorer and browsers (#98). Kept for settings files from
+    /// other builds; this build's `close_tab` always goes to Home.
     CloseWindow,
     /// The tab stays and shows Home.
+    #[default]
     Home,
 }
 
