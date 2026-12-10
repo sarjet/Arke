@@ -1127,6 +1127,7 @@ pub(crate) struct Settings {
     /// Auto update: channel (`None` follows this build's channel), whether to check automatically,
     /// and the last check time (Unix seconds).
     pub(crate) update_channel_choice: Option<crate::build_info::Channel>,
+    /// Automatic update: check, download and offer to install. Off by default in this fork.
     pub(crate) update_auto: bool,
     pub(crate) update_checked: Option<u64>,
     /// The update whose notice bar was closed (`Some("0.4.0")`): it doesn't come back for that
@@ -1303,7 +1304,10 @@ impl Default for Settings {
             shortcuts: std::collections::BTreeMap::new(),
             recent_commands: Vec::new(),
             update_channel_choice: None,
-            update_auto: true,
+            // Off by default in this fork: an automatic update would replace this build with
+            // upstream Arke, dropping the Quick Switch feature. Settings › Updates can turn it
+            // back on.
+            update_auto: false,
             update_checked: None,
             update_dismissed: None,
             update_route: String::new(),
