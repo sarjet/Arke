@@ -307,6 +307,18 @@ impl Workspace {
 
     pub(super) fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.note_active(cx);
+        // An armed Quick Switch follows the tab or pane the user switched to, so the open dialog
+        // goes where they are looking now (`explorer/quick_switch.rs`).
+        {
+            let view = self.active_view().clone();
+            let path = view
+                .read(cx)
+                .current_path()
+                .map(std::path::Path::to_path_buf);
+            if let Some(path) = path {
+                view.read(cx).quick_switch_follow(&path);
+            }
+        }
         let focus = self
             .page_focus(cx)
             .unwrap_or_else(|| self.active_view().read(cx).focus_handle(cx));
