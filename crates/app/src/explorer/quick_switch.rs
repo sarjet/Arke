@@ -3,9 +3,10 @@
 //! (`arke_platform::windows::quick_switch`) then switches to, whether or not Arke still has the
 //! focus.
 //!
-//! The arm lasts two minutes (the platform layer's window): every file dialog that comes to the
-//! front goes to the folder, including one entered again after leaving it. There is no toast: the
-//! small 🔃 beside "Edit layout" says an arm happened, for [`SHOWN`] seconds, and then goes away.
+//! One arm is one switch: the first file dialog that comes to the front gets the folder, then the
+//! arm is spent until the path bar or the file list is clicked again (the platform layer's
+//! two-minute window only bounds the wait when no dialog appears). There is no toast: the small
+//! 🔃 beside "Edit layout" says an arm happened, for [`SHOWN`] seconds.
 
 use std::path::Path;
 use std::time::{Duration, Instant};

@@ -1,17 +1,17 @@
 //! Quick Switch: the folder clicked in Arke's path bar, opened in the next Windows Open, Save or
 //! Select Folder dialog (the Listary "quick switch" feature).
 //!
-//! The user clicks Arke's current path bar, then switches to a file dialog. A background thread
-//! watches the foreground window while a folder is armed; every time a shell file dialog comes to
-//! the front it focuses the dialog's address bar (Alt+D), types the folder and presses Enter. That
-//! includes the same dialog entered again after leaving it (the user's "切入和切出"), and Arke's
-//! own file pickers. The dialog's own state (a file name already typed in it, the file type) is
-//! left alone.
+//! The user clicks Arke's path bar or file list, then switches to a file dialog. A background
+//! thread watches the foreground window while a folder is armed; the first shell file dialog that
+//! comes to the front gets the folder in its address bar (Alt+D, the path, Enter), and the arm is
+//! spent: later dialogs are left alone until the user arms again. Arke's own file pickers are
+//! switched too. The dialog's own state (a file name already typed in it, the file type) is left
+//! alone.
 //!
 //! An arm lasts [`ARM_FOR`]. A dialog that is already open is switched when it takes the
-//! foreground, or right away when it already has it (clicking the file area, then an open dialog
-//! that is still in front, works). Only `#32770` windows carrying the shell's `DirectUIHWND` and
-//! `ComboBoxEx32` children are touched, so other programs' message boxes are never typed into.
+//! foreground, or right away when it already has it. Only `#32770` windows carrying the shell's
+//! `DirectUIHWND` and `ComboBoxEx32` children are touched, so other programs' message boxes are
+//! never typed into.
 //!
 //! The dialog is driven with synthetic keyboard input rather than UI Automation or injection:
 //! Alt+D is the file dialog's own accelerator for its address bar, and the address bar's edit is
@@ -38,8 +38,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-/// How long an armed folder stays armed. Long enough to open a dialog, pick a file's name, leave
-/// and come back; short enough that an old click doesn't redirect a dialog opened much later.
+/// How long an arm waits for its one dialog. Long enough to open one after picking a name; short
+/// enough that an old click doesn't redirect a dialog opened much later.
 const ARM_FOR: Duration = Duration::from_secs(120);
 /// How often the foreground window is checked while a folder is armed.
 const POLL: Duration = Duration::from_millis(80);
@@ -148,10 +148,6 @@ fn worker() {
             continue;
         }
         let mut candidate: Option<isize> = None;
-        // The dialog this arm last switched while it had the foreground. Switching away from it
-        // and back applies the folder again (the user's "切入和切出"); staying in it, or moving
-        // around inside it, is left alone.
-        let mut handled: Option<isize> = None;
         loop {
             std::thread::sleep(POLL);
             {
@@ -168,20 +164,10 @@ fn worker() {
                 break;
             }
             let foreground = unsafe { GetForegroundWindow() }.0 as isize;
-            if handled == Some(foreground) {
-                // Already switched this dialog while it was in front: don't type over whatever
-                // the user did in it since (and don't enumerate its children every tick).
-                candidate = None;
-                continue;
-            }
             if foreground == 0 || !is_file_dialog(foreground) {
                 candidate = None;
-                // Not a file dialog: the next one, even the same one later, is entered afresh.
-                handled = None;
                 continue;
             }
-            // A different window in front: the dialog is being entered (again).
-            handled = None;
             // The same dialog twice in a row: it has settled enough to type into.
             if candidate != Some(foreground) {
                 candidate = Some(foreground);
@@ -189,15 +175,10 @@ fn worker() {
             }
             if navigate(foreground, &path) {
                 log::info!("quick switch: {} shown in a file dialog", path.display());
-                handled = Some(foreground);
-                candidate = None;
-                // Still armed: another dialog within the window, or this one entered again,
-                // gets the folder too.
-                let mut armed = ARMED.lock();
-                if let Some(a) = armed.as_mut().filter(|a| a.seq == seq) {
-                    a.attempts = 0;
-                }
-                continue;
+                // One shot: the next dialog is left alone until the path bar or the file list
+                // is clicked again (a new arm).
+                clear(seq);
+                break;
             }
             candidate = None;
             let give_up = {
@@ -211,18 +192,9 @@ fn worker() {
                 }
             };
             if give_up {
-                // This dialog is not typed into (an elevated program, or its address bar did not
-                // take the keyboard): leave it alone until it is left and entered again.
-                log::debug!(
-                    "quick switch: giving up on this dialog for {}",
-                    path.display()
-                );
-                handled = Some(foreground);
-                let mut armed = ARMED.lock();
-                if let Some(a) = armed.as_mut().filter(|a| a.seq == seq) {
-                    a.attempts = 0;
-                }
-                continue;
+                log::debug!("quick switch: giving up on {}", path.display());
+                clear(seq);
+                break;
             }
             // Let the dialog finish opening before the next Alt+D.
             std::thread::sleep(Duration::from_millis(400));
@@ -302,13 +274,24 @@ fn navigate(dialog: isize, path: &Path) -> bool {
         if !chord(&[VK_CONTROL, VK_A]) {
             return false;
         }
-        std::thread::sleep(Duration::from_millis(40));
+        std::thread::sleep(Duration::from_millis(80));
         let mut units: Vec<u16> = path.as_os_str().encode_wide().collect();
         units.retain(|&unit| unit != 0);
-        if !type_units(&units) {
+        // A long path typed as one burst reached Enter half-typed (the dialog's edit is slower
+        // than SendInput): chunks with a small gap, then a wait that grows with the path, so the
+        // whole path is in the address bar before Enter navigates.
+        const CHUNK: usize = 16;
+        for chunk in units.chunks(CHUNK) {
+            if !type_units(chunk) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(12));
+        }
+        let settle = 220 + u64::try_from(units.len().min(260)).unwrap_or(0);
+        std::thread::sleep(Duration::from_millis(settle));
+        if GetForegroundWindow() != dialog {
             return false;
         }
-        std::thread::sleep(Duration::from_millis(60));
         if !press(VK_RETURN) {
             return false;
         }

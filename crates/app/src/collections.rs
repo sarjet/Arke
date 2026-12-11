@@ -19,12 +19,18 @@
 //! and `{e}` in a path's `text` become the folder's name, the file's name and its extension
 //! (no dot). `default` picks the entry whose tab comes to the front.
 //!
-//! It is read once at startup: start Arke again after editing the file.
+//! The file is watched: editing and saving it reloads the sidebar row without restarting Arke.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::{Duration, SystemTime};
 
+use gpui::App;
+use parking_lot::RwLock;
 use serde::Deserialize;
+
+/// How often the settings file is looked at (its time and size).
+const WATCH: Duration = Duration::from_millis(1200);
 
 /// One collection: the button's text and the places it opens.
 #[derive(Clone, Debug)]
@@ -49,24 +55,64 @@ pub(crate) struct Entry {
     pub(crate) exists: bool,
 }
 
-static COLLECTIONS: OnceLock<Vec<Collection>> = OnceLock::new();
+static COLLECTIONS: OnceLock<RwLock<Vec<Collection>>> = OnceLock::new();
+static SETTING: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
 
-/// Reads the collections file once, at startup.
-pub(crate) fn init() {
-    let _ = COLLECTIONS.set(load());
+/// Reads the collections file, then watches it: an edit reloads the sidebar.
+pub(crate) fn init(cx: &mut App) {
+    let _ = SETTING.set(RwLock::new(None));
+    let _ = COLLECTIONS.set(RwLock::new(load()));
+    let (tx, rx) = flume::bounded::<()>(2);
+    let _ = std::thread::Builder::new()
+        .name("collections-watch".into())
+        .spawn(move || watch(tx));
+    // Every window draws the sidebar row from `all()`, so a reload repaints them.
+    cx.spawn(async move |cx| {
+        while rx.recv_async().await.is_ok() {
+            cx.update(App::refresh_windows);
+        }
+    })
+    .detach();
 }
 
 /// The collections this run shows (empty when the file is missing or unreadable).
-pub(crate) fn all() -> &'static [Collection] {
-    COLLECTIONS.get().map_or(&[], Vec::as_slice)
+pub(crate) fn all() -> Vec<Collection> {
+    COLLECTIONS
+        .get()
+        .map_or_else(Vec::new, |c| c.read().clone())
 }
 
 /// The file the collections came from, for the sidebar's tooltip.
-pub(crate) fn file_path() -> Option<&'static Path> {
-    SETTING.get().map(PathBuf::as_path)
+pub(crate) fn file_path() -> Option<PathBuf> {
+    SETTING.get().and_then(|path| path.read().clone())
 }
 
-static SETTING: OnceLock<PathBuf> = OnceLock::new();
+/// The file's path, time and size: what the watcher compares. `None` when there is no file (yet).
+fn stamp() -> Option<(PathBuf, Option<SystemTime>, u64)> {
+    let path = setting_path()?;
+    let meta = std::fs::metadata(&path).ok()?;
+    Some((path, meta.modified().ok(), meta.len()))
+}
+
+/// Watches the settings file and swaps the collections when it changes. A file created, deleted
+/// or renamed counts; a failed parse keeps what was shown before.
+fn watch(tx: flume::Sender<()>) {
+    let mut last = stamp();
+    loop {
+        std::thread::sleep(WATCH);
+        let now = stamp();
+        if now == last {
+            continue;
+        }
+        last = now;
+        let loaded = load();
+        if let Some(collections) = COLLECTIONS.get() {
+            *collections.write() = loaded;
+        }
+        log::info!("collections: reloaded from disk");
+        let _ = tx.try_send(());
+    }
+}
 
 /// `arke-setting.yaml` (or `.yml`) next to the exe, or in `%APPDATA%\Arke`.
 fn setting_path() -> Option<PathBuf> {
@@ -106,14 +152,17 @@ fn normalize(text: &str) -> String {
 }
 
 fn load() -> Vec<Collection> {
-    let Some(path) = setting_path() else {
+    let path = setting_path();
+    if let Some(setting) = SETTING.get() {
+        *setting.write() = path.clone();
+    }
+    let Some(path) = path else {
         return Vec::new();
     };
     let Ok(text) = std::fs::read_to_string(&path) else {
         log::warn!("collections: can't read {}", path.display());
         return Vec::new();
     };
-    let _ = SETTING.set(path.clone());
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let text = normalize(text);
     let raw: File = match serde_saphyr::from_str(&text) {

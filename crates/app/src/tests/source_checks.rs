@@ -1799,6 +1799,11 @@ const WINDOW_REFRESHES: &[(&str, usize, &str)] = &[
         1,
         "the pin zone's folder check during a drag (PinDrop, listed in NOT_DRAWN)",
     ),
+    (
+        "collections.rs",
+        1,
+        "the collections file changed on disk: every window's sidebar row and buttons",
+    ),
 ];
 
 /// A view redraws when what it draws changes, not because every window was redrawn: outside test
