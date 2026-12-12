@@ -139,8 +139,9 @@ fn setting_path() -> Option<PathBuf> {
 /// the space back after the fields' names.
 fn normalize(text: &str) -> String {
     /// Field names a flow entry writes as `name:value`.
-    const KEYS: [&str; 8] = [
-        "pretime", "filter", "default", "path", "text", "name", "list", "cd",
+    const KEYS: [&str; 11] = [
+        "pretime", "fsize", "fszie", "size", "filter", "default", "path", "text", "name", "list",
+        "cd",
     ];
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len() + 8);
@@ -242,6 +243,10 @@ struct RawPath {
     /// `*.map,*.elf,*.hex`: keep only these extensions (`*.*` or empty: no limit).
     #[serde(default)]
     filter: String,
+    /// `[1k,1m]`, `>1.2g`, `<1000k`: keep only files this size (empty: no limit). `fszie` is the
+    /// spelling the sample had; both are read.
+    #[serde(default, alias = "fszie")]
+    fsize: String,
 }
 
 fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
@@ -281,7 +286,7 @@ fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
                 path,
                 is_dir,
                 exists,
-                query: entry_query(&entry.filter, &entry.pretime),
+                query: entry_query(&entry.filter, &entry.fsize, &entry.pretime),
             })
         })
         .collect();
@@ -306,7 +311,7 @@ fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
 
 /// The search box query a path entry's `filter` and `pretime` ask for:
 /// `filter: "*.map,*.elf"` → `ext:map,elf`, `pretime: "00:30:00"` → `dm:1800s`.
-fn entry_query(filter: &str, pretime: &str) -> Option<String> {
+fn entry_query(filter: &str, fsize: &str, pretime: &str) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
     let filter = filter.trim();
     if !filter.is_empty() && filter != "*.*" {
@@ -325,12 +330,34 @@ fn entry_query(filter: &str, pretime: &str) -> Option<String> {
             parts.push(format!("ext:{}", exts.join(",")));
         }
     }
+    if let Some(size) = size_term(fsize) {
+        parts.push(size);
+    }
     if let Some(secs) = parse_hms(pretime)
         && secs > 0
     {
         parts.push(format!("dm:{secs}s"));
     }
     (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// A path entry's `fsize` as the search box's `size:` term: `[1k,1m]` → `1k..1m` (inclusive),
+/// `>1.2g` and `<1000k` as typed; units and case are the filter's own (b, k, m, g, t).
+fn size_term(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    // `[1k,1m]`, `(1k,1m)`, `[1k,1m)` all become the filter's inclusive range.
+    let inner = text
+        .strip_prefix(['[', '('])
+        .and_then(|rest| rest.strip_suffix([']', ')']));
+    if let Some(inner) = inner {
+        let (low, high) = inner.split_once(',')?;
+        let (low, high) = (low.trim(), high.trim());
+        return (!low.is_empty() && !high.is_empty()).then(|| format!("size:{low}..{high}"));
+    }
+    Some(format!("size:{text}"))
 }
 
 #[cfg(test)]
@@ -349,7 +376,7 @@ openfolers:
     default: 1
     cd: C:\Users\Administrator\Desktop\
     paths:
-      - { text: "[xp] xpd05",   path:arke\dist\Arke-0.12.3-QuickSwitch-x64-portable, pretime: 00:30:00, filter:"*.map,*.elf,*.hex" }
+      - { text: "[xp] xpd05",   path:arke\dist\Arke-0.12.3-QuickSwitch-x64-portable, fszie:"[1k,1m]", pretime: 30:00:00, filter:"*.map,*.elf,*.hex" }
       - { text: "[xp] xpd0511", path:./xpd0511 }
 "#;
         let raw: File = serde_saphyr::from_str(&normalize(text)).expect("the file parses");
@@ -363,7 +390,7 @@ openfolers:
         assert_eq!(entries.len(), 2);
         assert_eq!(
             entries[0].query.as_deref(),
-            Some("ext:map,elf,hex dm:1800s")
+            Some("ext:map,elf,hex size:1k..1m dm:108000s")
         );
         assert_eq!(entries[1].query, None);
     }
@@ -373,10 +400,18 @@ openfolers:
         assert_eq!(parse_hms("00:30:00"), Some(1800));
         assert_eq!(parse_hms("01:00"), Some(60));
         assert_eq!(parse_hms("00:00:00"), Some(0));
-        assert_eq!(entry_query("", ""), None);
-        assert_eq!(entry_query("*.*", "00:00:00"), None);
-        assert_eq!(entry_query("*.map,*.elf", ""), Some("ext:map,elf".into()));
-        assert_eq!(entry_query("", "00:05:00"), Some("dm:300s".into()));
+        assert_eq!(parse_hms("30:00:00"), Some(108000));
+        assert_eq!(entry_query("", "", ""), None);
+        assert_eq!(entry_query("*.*", "", "00:00:00"), None);
+        assert_eq!(
+            entry_query("*.map,*.elf", "", ""),
+            Some("ext:map,elf".into())
+        );
+        assert_eq!(entry_query("", "", "00:05:00"), Some("dm:300s".into()));
+        assert_eq!(entry_query("", "[1k,1m]", ""), Some("size:1k..1m".into()));
+        assert_eq!(entry_query("", "[1k,1m)", ""), Some("size:1k..1m".into()));
+        assert_eq!(entry_query("", ">1.2g", ""), Some("size:>1.2g".into()));
+        assert_eq!(entry_query("", "<1000K", ""), Some("size:<1000K".into()));
     }
 }
 
