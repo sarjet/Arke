@@ -112,6 +112,7 @@ impl Sidebar {
                 div()
                     .id(("collection", ix))
                     .debug_selector(move || format!("collection-{ix}"))
+                    .a11y(gpui::Role::Button, collection.text.clone())
                     .px(theme::s_6())
                     .py(theme::s_2())
                     .rounded(theme::r_4())

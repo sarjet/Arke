@@ -289,11 +289,13 @@ fn navigate(dialog: isize, path: &Path) -> bool {
         }
         let settle = 220 + u64::try_from(units.len().min(260)).unwrap_or(0);
         std::thread::sleep(Duration::from_millis(settle));
+        // The folder is in the box from here on: a retry would type it a second time (the
+        // "path typed twice" reports), so a failure below counts as handled, not as a retry.
         if GetForegroundWindow() != dialog {
-            return false;
+            return true;
         }
         if !press(VK_RETURN) {
-            return false;
+            return true;
         }
         // Give the dialog a moment to list the folder, then put the keyboard back in the file
         // name box so typing a name works right away, as it does after Listary's switch.

@@ -719,10 +719,12 @@ fn parse_date_span(s: &str, clock: Clock) -> Option<(i64, i64)> {
             start(days_from_civil(y + 1, 1, 1)),
         ),
         other => {
-            // 7d, 24h, 2w: a recent period.
+            // 7d, 24h, 30m, 90s, 2w: a recent period.
             let unit = match other.chars().last()? {
                 'd' => DAY,
                 'h' => 3600,
+                'm' => 60,
+                's' => 1,
                 'w' => 7 * DAY,
                 _ => return parse_calendar(other, start),
             };

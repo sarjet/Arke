@@ -140,7 +140,7 @@ impl Sidebar {
                     .child(div().min_w_0().truncate().child(title))
                     .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.activate_pane(ix, pane, window, cx);
+                        this.activate_pane_clicked(ix, pane, window, cx);
                     }))
                     .into_any_element()
             })
@@ -277,7 +277,7 @@ impl Sidebar {
             })
             // A tab let go over the tabs: its slot takes it (`Self::tab_drag_shell`).
             .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
-                this.activate(ix, window, cx);
+                this.activate_clicked(ix, window, cx);
             }))
             .on_mouse_down(
                 MouseButton::Middle,

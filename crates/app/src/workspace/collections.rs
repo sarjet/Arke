@@ -75,6 +75,14 @@ impl Workspace {
             let mark = if entry.exists { "☑️" } else { "✖" };
             self.tabs[at].title = Some(format!("{mark} {}", entry.text).into());
             let view = self.tabs[at].panes[self.tabs[at].active_pane].view.clone();
+            // Its `filter` and `pretime` go into the search box, which shows them and clears them
+            // with its ×.
+            if let Some(query) = &entry.query {
+                let query = query.clone();
+                view.update(cx, |explorer, cx| {
+                    explorer.set_filter_query(query, window, cx);
+                });
+            }
             if entry.is_dir {
                 continue;
             }

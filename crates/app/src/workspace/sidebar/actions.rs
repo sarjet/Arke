@@ -237,7 +237,7 @@ impl Workspace {
                 self.unsplit(ix, keep, window, cx);
             }
             SidebarAction::CloseSide(ix) => self.close_side(ix, window, cx),
-            SidebarAction::SwitchToTab(ix) => self.activate(ix, window, cx),
+            SidebarAction::SwitchToTab(ix) => self.activate_clicked(ix, window, cx),
             SidebarAction::NewTab => {
                 self.open_palette(&super::super::OpenPalette, window, cx);
             }

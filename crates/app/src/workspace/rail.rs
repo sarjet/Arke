@@ -1181,7 +1181,7 @@ impl Sidebar {
         };
         rail_button(("rail-tab", ix), icon_el, &title, active)
             .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
-                this.activate(ix, window, cx);
+                this.activate_clicked(ix, window, cx);
             }))
             .on_mouse_down(
                 MouseButton::Middle,

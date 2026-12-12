@@ -327,6 +327,17 @@ impl Explorer {
         cx.notify();
     }
 
+    /// A folder collection's filter: writes `text` (tokens and all) into the search box and
+    /// applies it, so the box says what is filtered and its × clears it.
+    pub(crate) fn set_filter_query(
+        &mut self,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.write_query(text, None, false, window, cx);
+    }
+
     pub(crate) fn set_facet(
         &mut self,
         facet: Facet,

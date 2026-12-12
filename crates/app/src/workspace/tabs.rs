@@ -257,6 +257,35 @@ impl Workspace {
         was
     }
 
+    /// A tab clicked (the strip, the sidebar's list, the All tabs menu): it comes forward, and its
+    /// folder is armed for Quick Switch, like a click on the path bar.
+    pub(super) fn activate_clicked(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.activate(ix, window, cx);
+        self.arm_active_quick_switch(window, cx);
+    }
+
+    /// A half of a split tab clicked: that pane comes forward and is armed for Quick Switch.
+    pub(super) fn activate_pane_clicked(
+        &mut self,
+        tab_ix: usize,
+        pane_ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.activate_pane(tab_ix, pane_ix, window, cx);
+        self.arm_active_quick_switch(window, cx);
+    }
+
+    fn arm_active_quick_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self.active_view().clone();
+        view.update(cx, |explorer, cx| explorer.arm_quick_switch(window, cx));
+    }
+
     pub(crate) fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix < self.tabs.len() {
             if ix != self.active {

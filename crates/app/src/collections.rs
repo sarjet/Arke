@@ -53,6 +53,9 @@ pub(crate) struct Entry {
     pub(crate) is_dir: bool,
     /// The place is there now (shown as ☑️/✖ on the button).
     pub(crate) exists: bool,
+    /// The search box's query for this place (`ext:map,elf,hex dm:1800s`), from `filter` and
+    /// `pretime`; `None` shows everything.
+    pub(crate) query: Option<String>,
 }
 
 static COLLECTIONS: OnceLock<RwLock<Vec<Collection>>> = OnceLock::new();
@@ -210,6 +213,12 @@ struct RawPath {
     text: String,
     #[serde(default)]
     path: String,
+    /// `HH:mm:ss`: keep only files changed within that period (`00:00:00` or empty: no limit).
+    #[serde(default)]
+    pretime: String,
+    /// `*.map,*.elf,*.hex`: keep only these extensions (`*.*` or empty: no limit).
+    #[serde(default)]
+    filter: String,
 }
 
 fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
@@ -249,6 +258,7 @@ fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
                 path,
                 is_dir,
                 exists,
+                query: entry_query(&entry.filter, &entry.pretime),
             })
         })
         .collect();
@@ -269,6 +279,57 @@ fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
         default: raw.default.min(entries.len() - 1),
         entries,
     })
+}
+
+/// The search box query a path entry's `filter` and `pretime` ask for:
+/// `filter: "*.map,*.elf"` → `ext:map,elf`, `pretime: "00:30:00"` → `dm:1800s`.
+fn entry_query(filter: &str, pretime: &str) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let filter = filter.trim();
+    if !filter.is_empty() && filter != "*.*" {
+        let exts: Vec<String> = filter
+            .split([',', ';'])
+            .map(str::trim)
+            .filter_map(|pattern| {
+                let ext = pattern
+                    .strip_prefix("*.")
+                    .or_else(|| pattern.strip_prefix('.'))?;
+                (!ext.is_empty() && !ext.contains(['*', '?', '\\', '/', ' ']))
+                    .then(|| ext.to_lowercase())
+            })
+            .collect();
+        if !exts.is_empty() {
+            parts.push(format!("ext:{}", exts.join(",")));
+        }
+    }
+    if let Some(secs) = parse_hms(pretime)
+        && secs > 0
+    {
+        parts.push(format!("dm:{secs}s"));
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// `HH:mm:ss` (or `mm:ss`) as seconds; `None` when it isn't one.
+fn parse_hms(text: &str) -> Option<u64> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Some(0);
+    }
+    let mut secs = 0u64;
+    let mut fields = 0u32;
+    for (i, part) in text.rsplit(':').enumerate() {
+        let value: u64 = part.trim().parse().ok()?;
+        secs += value
+            * match i {
+                0 => 1,
+                1 => 60,
+                2 => 3600,
+                _ => return None,
+            };
+        fields += 1;
+    }
+    (fields <= 3).then_some(secs)
 }
 
 /// `text` with `{dname}`, `{fn}` and `{e}` filled in from `path`.
