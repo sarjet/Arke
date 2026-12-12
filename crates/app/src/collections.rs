@@ -134,23 +134,46 @@ fn setting_path() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// The sample's flow maps write `path:./x` without the space YAML wants after the colon; parsed
-/// as it is, `path:./x` becomes the key itself with a null value. Put the space back.
+/// The sample's flow maps write `path:./x` (and people write `filter:"*.map"`) without the space
+/// YAML wants after the colon; parsed as it is, that becomes the key itself with a null value. Put
+/// the space back after the fields' names.
 fn normalize(text: &str) -> String {
+    /// Field names a flow entry writes as `name:value`.
+    const KEYS: [&str; 8] = [
+        "pretime", "filter", "default", "path", "text", "name", "list", "cd",
+    ];
+    let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len() + 8);
-    let mut rest = text;
-    while let Some(at) = rest.find("path:") {
-        let (before, after) = rest.split_at(at + "path:".len());
-        out.push_str(before);
-        rest = after;
-        if let Some(next) = rest.chars().next()
-            && !next.is_whitespace()
-            && !matches!(next, ':' | '#' | '[' | '{' | '}')
-        {
-            out.push(' ');
+    let mut i = 0;
+    while i < bytes.len() {
+        let key = KEYS.iter().find(|key| {
+            text[i..].starts_with(**key)
+                && bytes.get(i + key.len()) == Some(&b':')
+                && (i == 0
+                    || matches!(
+                        bytes[i - 1],
+                        b'{' | b',' | b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'-'
+                    ))
+        });
+        if let Some(key) = key {
+            out.push_str(key);
+            out.push(':');
+            i += key.len() + 1;
+            if let Some(&next) = bytes.get(i)
+                && !next.is_ascii_whitespace()
+                && !matches!(
+                    next,
+                    b':' | b'#' | b'[' | b'{' | b'}' | b',' | b'\n' | b'\r'
+                )
+            {
+                out.push(' ');
+            }
+            continue;
         }
+        let ch = text[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8().max(1);
     }
-    out.push_str(rest);
     out
 }
 
@@ -308,6 +331,53 @@ fn entry_query(filter: &str, pretime: &str) -> Option<String> {
         parts.push(format!("dm:{secs}s"));
     }
     (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The settings file people write: a stray `- list:`, and flow entries with `filter:"…"`
+    /// and `path:…` typed without the space after the colon.
+    #[test]
+    fn flow_entries_without_spaces_still_filter() {
+        let text = r#"
+openfolers:
+  - list:
+    name: xp3201
+    text: xp3201
+    default: 1
+    cd: C:\Users\Administrator\Desktop\
+    paths:
+      - { text: "[xp] xpd05",   path:arke\dist\Arke-0.12.3-QuickSwitch-x64-portable, pretime: 00:30:00, filter:"*.map,*.elf,*.hex" }
+      - { text: "[xp] xpd0511", path:./xpd0511 }
+"#;
+        let raw: File = serde_saphyr::from_str(&normalize(text)).expect("the file parses");
+        let collections: Vec<Collection> = raw
+            .openfolers
+            .into_iter()
+            .filter_map(|raw| build(Path::new("C:\\"), raw))
+            .collect();
+        assert_eq!(collections.len(), 1);
+        let entries = &collections[0].entries;
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            entries[0].query.as_deref(),
+            Some("ext:map,elf,hex dm:1800s")
+        );
+        assert_eq!(entries[1].query, None);
+    }
+
+    #[test]
+    fn hms_and_filter_forms() {
+        assert_eq!(parse_hms("00:30:00"), Some(1800));
+        assert_eq!(parse_hms("01:00"), Some(60));
+        assert_eq!(parse_hms("00:00:00"), Some(0));
+        assert_eq!(entry_query("", ""), None);
+        assert_eq!(entry_query("*.*", "00:00:00"), None);
+        assert_eq!(entry_query("*.map,*.elf", ""), Some("ext:map,elf".into()));
+        assert_eq!(entry_query("", "00:05:00"), Some("dm:300s".into()));
+    }
 }
 
 /// `HH:mm:ss` (or `mm:ss`) as seconds; `None` when it isn't one.
