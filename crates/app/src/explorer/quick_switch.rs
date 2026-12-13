@@ -28,7 +28,7 @@ impl Explorer {
         else {
             return;
         };
-        if !arke_platform::windows::quick_switch::arm(&path) {
+        if !crate::platform::sys::quick_switch_arm(&path) {
             return;
         }
         self.quick_switch_arm = self.quick_switch_arm.wrapping_add(1);
@@ -53,7 +53,7 @@ impl Explorer {
     /// folder the user is looking at now, not the one they were at when they clicked. Nothing
     /// happens when no folder is armed.
     pub(crate) fn quick_switch_follow(&self, path: &Path) {
-        arke_platform::windows::quick_switch::retarget(path);
+        crate::platform::sys::quick_switch_retarget(path);
     }
 
     /// Whether the path bar armed a folder in the last [`SHOWN`] seconds.

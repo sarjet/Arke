@@ -295,7 +295,7 @@ fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
     }
     let text = if raw.text.trim().is_empty() {
         if raw.name.trim().is_empty() {
-            "集合".to_owned()
+            rust_i18n::t!("sidebar.collections_default").into_owned()
         } else {
             raw.name
         }

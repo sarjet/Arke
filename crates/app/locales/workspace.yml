@@ -2,7 +2,7 @@ _version: 2
 # UI text: the window around the panes (the sidebar, Home, workspaces, the command palette and
 # its commands, the layout editor, screen reader names). The UI text is split by topic over the
 # files of this folder; rust-i18n reads them all. To add a language, add a line under each key in
-# every file (e.g. ja: ...) and map it in win::locale_for.
+# every file (e.g. ja: ...) and map it in arke_platform::locale::locale_for.
 # %{name} is substituted; %USERPROFILE% (no braces) is left as is.
 
 # ─── Sidebar
@@ -261,6 +261,50 @@ sidebar.favorites:
   ru: "Избранное"
   fr: "Favoris"
   ko: "즐겨찾기"
+sidebar.collections:
+  en: Collections
+  zh-TW: 目錄集合
+  zh-CN: 目录集合
+  de: Sammlungen
+  es: Colecciones
+  pt-BR: Coleções
+  ja: コレクション
+  ru: "Коллекции"
+  fr: "Collections"
+  ko: "컬렉션"
+sidebar.collections_default:
+  en: Collection
+  zh-TW: 集合
+  zh-CN: 集合
+  de: Sammlung
+  es: Colección
+  pt-BR: Coleção
+  ja: コレクション
+  ru: "Коллекция"
+  fr: "Collection"
+  ko: "컬렉션"
+sidebar.collections_pop:
+  en: "Restore the tabs from before this collection"
+  zh-TW: 還原上一次的標籤頁
+  zh-CN: 还原上一次的标签页
+  de: "Die Tabs von vor dieser Sammlung wiederherstellen"
+  es: "Restaurar las pestañas de antes de esta colección"
+  pt-BR: "Restaurar as abas de antes desta coleção"
+  ja: "このコレクションより前のタブに戻す"
+  ru: "Восстановить вкладки до этой коллекции"
+  fr: "Restaurer les onglets d'avant cette collection"
+  ko: "이 컬렉션 이전의 탭 복원"
+sidebar.collections_places:
+  en: "%{count} places"
+  zh-TW: "%{count} 個位置"
+  zh-CN: "%{count} 个位置"
+  de: "%{count} Orte"
+  es: "%{count} ubicaciones"
+  pt-BR: "%{count} locais"
+  ja: "%{count} 個の場所"
+  ru: "Мест: %{count}"
+  fr: "%{count} emplacements"
+  ko: "위치 %{count}개"
 sidebar.hide_section:
   en: Hide
   zh-TW: 隱藏

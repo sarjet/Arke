@@ -8,6 +8,7 @@ use super::Sidebar;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::theme;
+use rust_i18n::t;
 
 impl Sidebar {
     /// The collections row and, while it is open, its buttons. Nothing when the file has no
@@ -35,7 +36,7 @@ impl Sidebar {
             div()
                 .id("collections-row")
                 .debug_selector(|| "collections-row".to_owned())
-                .a11y(gpui::Role::Button, "目录集合")
+                .a11y(gpui::Role::Button, t!("sidebar.collections"))
                 .relative()
                 .h(theme::h_row_side())
                 .flex()
@@ -63,7 +64,7 @@ impl Sidebar {
                         .truncate()
                         .pl(theme::s_4())
                         .text_size(theme::fs_14())
-                        .child("📁目录集合"),
+                        .child(format!("📁{}", t!("sidebar.collections"))),
                 )
                 .tooltip(crate::workspace::tooltip(
                     crate::collections::file_path().map_or_else(
@@ -101,7 +102,9 @@ impl Sidebar {
                 .when(!can_pop, |d| d.opacity(0.45))
                 .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
                 .child("pop")
-                .tooltip(crate::workspace::tooltip("还原上一次的标签页".to_owned()))
+                .tooltip(crate::workspace::tooltip(
+                    t!("sidebar.collections_pop").into_owned(),
+                ))
                 .on_click(self.on_window(|ws, _: &ClickEvent, window, cx| {
                     ws.pop_collection(window, cx);
                 }))
@@ -122,10 +125,13 @@ impl Sidebar {
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
                     .child(collection.text.clone())
-                    .tooltip(crate::workspace::tooltip(format!(
-                        "{} 个位置",
-                        collection.entries.len()
-                    )))
+                    .tooltip(crate::workspace::tooltip(
+                        t!(
+                            "sidebar.collections_places",
+                            count = collection.entries.len()
+                        )
+                        .into_owned(),
+                    ))
                     .on_click(self.on_window(move |ws, _: &ClickEvent, window, cx| {
                         ws.open_collection(ix, window, cx);
                     }))
