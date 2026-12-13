@@ -8,7 +8,7 @@
 //! two-minute window only bounds the wait when no dialog appears). There is no toast: the small
 //! 🔃 beside "Edit layout" says an arm happened, for [`SHOWN`] seconds.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Window};
@@ -28,9 +28,21 @@ impl Explorer {
         else {
             return;
         };
+        self.arm_quick_switch_path(path, window, cx);
+    }
+
+    /// Arms `path` (a place clicked in the sidebar, say) for the next file dialog, even before the
+    /// pane has finished going there, and shows the 🔃 for a moment.
+    pub(crate) fn arm_quick_switch_path(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !crate::platform::sys::quick_switch_arm(&path) {
             return;
         }
+        log::info!("quick switch: armed {}", path.display());
         self.quick_switch_arm = self.quick_switch_arm.wrapping_add(1);
         let arm = self.quick_switch_arm;
         self.quick_switch_at = Some(Instant::now());

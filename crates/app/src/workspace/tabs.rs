@@ -898,10 +898,16 @@ impl Workspace {
     ) {
         if modifiers.control {
             let at = self.tabs.len();
-            self.open_folder_tab(path, at, modifiers.shift, window, cx);
+            self.open_folder_tab(path.clone(), at, modifiers.shift, window, cx);
         } else {
-            self.navigate_active(path, window, cx);
+            self.navigate_active(path.clone(), window, cx);
         }
+        // A place picked in the sidebar (a favorite, a drive, a network folder) also arms Quick
+        // Switch for it, like a click on the path bar: the next file dialog goes there.
+        let view = self.active_view().clone();
+        view.update(cx, |explorer, cx| {
+            explorer.arm_quick_switch_path(path, window, cx);
+        });
     }
 
     /// Where tab `from` may go when asked to move to `to`: pinned tabs stay among the pinned
