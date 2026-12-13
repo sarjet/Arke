@@ -125,6 +125,11 @@ impl Explorer {
         window: &Window,
         cx: &App,
     ) -> bool {
+        // A collection's few conditions (size, date, extensions) stay readable one by one, even
+        // when the box is narrow: counting them hides what the folder is filtered by.
+        if self.filter_terms.len() <= 6 {
+            return true;
+        }
         let text = self.filter_input.read(cx).text();
         let typed = text_width(text, theme::fs_14(), gpui::FontWeight::NORMAL, window);
         chrome + self.tokens_width(false, window) + typed.min(typing_room()) <= width

@@ -280,7 +280,7 @@ impl Query {
                 );
                 true
             }
-            "size" => match parse_size_filter(value) {
+            "size" | "fs" | "fsize" => match parse_size_filter(value) {
                 Some(range) => {
                     self.size = Some(range);
                     true
@@ -658,6 +658,14 @@ fn parse_size_filter(value: &str) -> Option<(u64, u64)> {
     if named.is_some() {
         return named;
     }
+    // `[1KB,1MB]` (the search box's way of saying a range), `(1KB,1MB)` and `[1KB,1MB)` too.
+    let inner = value
+        .strip_prefix(['[', '('])
+        .and_then(|rest| rest.strip_suffix([']', ')']));
+    if let Some(inner) = inner {
+        let (a, b) = inner.split_once(',')?;
+        return Some((parse_size(a)?, parse_size(b)?));
+    }
     if let Some((a, b)) = value.split_once("..") {
         return Some((parse_size(a)?, parse_size(b)?));
     }
@@ -937,6 +945,11 @@ mod tests {
         assert_eq!(size("1mb..2mb"), Some((KB * KB, 2 * KB * KB)));
         assert_eq!(size("empty"), Some((0, 0)));
         assert_eq!(size("gigantic").map(|s| s.1), Some(u64::MAX));
+        // The search box writes a collection path's fsize as fs:, brackets and all.
+        let fs = |v| Query::parse(&format!("fs:{v}"), tw()).size;
+        assert_eq!(fs("[1KB,1MB]"), Some((KB, KB * KB)));
+        assert_eq!(fs(">1.2GB"), size(">1.2gb"));
+        assert_eq!(fs("<1000KB"), size("<1000kb"));
 
         // Date keywords are also accepted in the UI language; the zh-TW words are the point.
         rust_i18n::set_locale("zh-TW");

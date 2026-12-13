@@ -348,16 +348,66 @@ fn size_term(text: &str) -> Option<String> {
     if text.is_empty() {
         return None;
     }
-    // `[1k,1m]`, `(1k,1m)`, `[1k,1m)` all become the filter's inclusive range.
-    let inner = text
-        .strip_prefix(['[', '('])
-        .and_then(|rest| rest.strip_suffix([']', ')']));
-    if let Some(inner) = inner {
+    let body = if let Some(inner) = text
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
         let (low, high) = inner.split_once(',')?;
-        let (low, high) = (low.trim(), high.trim());
-        return (!low.is_empty() && !high.is_empty()).then(|| format!("size:{low}..{high}"));
+        format!("[{}]", size_bounds(low, high)?)
+    } else if let Some(inner) = text
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let (low, high) = inner.split_once(',')?;
+        format!("({})", size_bounds(low, high)?)
+    } else if text.contains("..") {
+        let (low, high) = text.split_once("..")?;
+        format!("[{}]", size_bounds(low, high)?)
+    } else {
+        size_display(text)?
+    };
+    Some(format!("fs:{body}"))
+}
+
+/// `low,high` → `1KB,1MB`, each bound as [`size_display`] shows it.
+fn size_bounds(low: &str, high: &str) -> Option<String> {
+    Some(format!(
+        "{},{}",
+        size_display(low.trim())?,
+        size_display(high.trim())?
+    ))
+}
+
+/// `1k` → `1KB`, `1.2g` → `1.2GB`, `>1000b` → `>1000B`; `None` when it isn't a size.
+fn size_display(text: &str) -> Option<String> {
+    let text = text.trim();
+    let (sign, rest) = if let Some(rest) = text.strip_prefix(">=") {
+        (">=", rest)
+    } else if let Some(rest) = text.strip_prefix("<=") {
+        ("<=", rest)
+    } else if let Some(rest) = text.strip_prefix('>') {
+        (">", rest)
+    } else if let Some(rest) = text.strip_prefix('<') {
+        ("<", rest)
+    } else {
+        ("", text)
+    };
+    let digits_end = rest
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(rest.len());
+    let (number, unit) = rest.split_at(digits_end);
+    if number.is_empty() {
+        return None;
     }
-    Some(format!("size:{text}"))
+    let unit = match unit.trim().to_ascii_uppercase().as_str() {
+        "" | "B" => "B",
+        "K" | "KB" => "KB",
+        "M" | "MB" => "MB",
+        "G" | "GB" => "GB",
+        "T" | "TB" => "TB",
+        _ => return None,
+    };
+    Some(format!("{sign}{number}{unit}"))
 }
 
 #[cfg(test)]
@@ -390,7 +440,7 @@ openfolers:
         assert_eq!(entries.len(), 2);
         assert_eq!(
             entries[0].query.as_deref(),
-            Some("ext:map,elf,hex size:1k..1m dm:108000s")
+            Some("ext:map,elf,hex fs:[1KB,1MB] dm:108000s")
         );
         assert_eq!(entries[1].query, None);
     }
@@ -408,10 +458,11 @@ openfolers:
             Some("ext:map,elf".into())
         );
         assert_eq!(entry_query("", "", "00:05:00"), Some("dm:300s".into()));
-        assert_eq!(entry_query("", "[1k,1m]", ""), Some("size:1k..1m".into()));
-        assert_eq!(entry_query("", "[1k,1m)", ""), Some("size:1k..1m".into()));
-        assert_eq!(entry_query("", ">1.2g", ""), Some("size:>1.2g".into()));
-        assert_eq!(entry_query("", "<1000K", ""), Some("size:<1000K".into()));
+        assert_eq!(entry_query("", "[1k,1m]", ""), Some("fs:[1KB,1MB]".into()));
+        assert_eq!(entry_query("", "(1k,1m)", ""), Some("fs:(1KB,1MB)".into()));
+        assert_eq!(entry_query("", ">1.2g", ""), Some("fs:>1.2GB".into()));
+        assert_eq!(entry_query("", "<1000K", ""), Some("fs:<1000KB".into()));
+        assert_eq!(entry_query("", "1m..2g", ""), Some("fs:[1MB,2GB]".into()));
     }
 }
 
