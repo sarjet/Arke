@@ -328,14 +328,41 @@ impl Explorer {
     }
 
     /// A folder collection's filter: writes `text` (tokens and all) into the search box and
-    /// applies it, so the box says what is filtered and its × clears it.
-    pub(crate) fn set_filter_query(
+    /// applies it, so the box says what is filtered and its × clears it. The folder and query
+    /// are kept, so clicking the tab or the path bar again puts them back.
+    pub(crate) fn apply_collection_filter(
         &mut self,
+        folder: std::path::PathBuf,
         text: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.collection_filter = Some((folder, text.clone()));
         self.write_query(text, None, false, window, cx);
+        // The conditions say it in the search box; the strip would repeat them as chips.
+        self.panel.strip_open = false;
+        cx.notify();
+    }
+
+    /// Puts the collection's filter back on its folder after the box was cleared (or the user
+    /// searched for something else): clicking the tab or the address bar re-filters.
+    pub(crate) fn restore_collection_filter(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((folder, query)) = self.collection_filter.clone() else {
+            return;
+        };
+        let Some(here) = self.display_path().map(std::path::Path::to_path_buf) else {
+            return;
+        };
+        if !super::same_folder(&here, &folder) || self.query.trim() == query.trim() {
+            return;
+        }
+        self.write_query(query, None, false, window, cx);
+        self.panel.strip_open = false;
+        cx.notify();
     }
 
     pub(crate) fn set_facet(

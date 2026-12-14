@@ -80,7 +80,7 @@ impl Workspace {
             if let Some(query) = &entry.query {
                 let query = query.clone();
                 view.update(cx, |explorer, cx| {
-                    explorer.set_filter_query(query, window, cx);
+                    explorer.apply_collection_filter(entry.path.clone(), query, window, cx);
                 });
             }
             if entry.is_dir {

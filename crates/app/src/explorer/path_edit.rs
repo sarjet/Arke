@@ -76,6 +76,9 @@ impl Explorer {
     }
 
     pub(super) fn start_edit_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Clicking the address (the blank end of the bar, Ctrl+L, Alt+D) puts a collection
+        // tab's filter back, as clicking its tab does (`filters.rs`).
+        self.restore_collection_filter(window, cx);
         // Home is no folder: its box starts empty rather than with the folder under it.
         let text = self
             .display_path()

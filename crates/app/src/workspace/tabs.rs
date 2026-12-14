@@ -267,6 +267,7 @@ impl Workspace {
     ) {
         self.activate(ix, window, cx);
         self.arm_active_quick_switch(window, cx);
+        self.restore_active_collection_filter(window, cx);
     }
 
     /// A half of a split tab clicked: that pane comes forward and is armed for Quick Switch.
@@ -279,11 +280,21 @@ impl Workspace {
     ) {
         self.activate_pane(tab_ix, pane_ix, window, cx);
         self.arm_active_quick_switch(window, cx);
+        self.restore_active_collection_filter(window, cx);
     }
 
     fn arm_active_quick_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = self.active_view().clone();
         view.update(cx, |explorer, cx| explorer.arm_quick_switch(window, cx));
+    }
+
+    /// A collection tab put its filter back after the box was cleared: clicking the tab again
+    /// re-filters (`explorer/filters.rs`).
+    fn restore_active_collection_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self.active_view().clone();
+        view.update(cx, |explorer, cx| {
+            explorer.restore_collection_filter(window, cx);
+        });
     }
 
     pub(crate) fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {

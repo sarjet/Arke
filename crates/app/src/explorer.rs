@@ -940,6 +940,9 @@ pub(crate) struct Explorer {
     quick_switch_at: Option<Instant>,
     /// The arm that timer belongs to, so a stale timer doesn't hide a newer one's 🔃.
     quick_switch_arm: u64,
+    /// A folder collection's `(folder, query)`: the filter it opened this pane with, put back
+    /// when the tab or the path bar is clicked (`filters.rs`).
+    pub(crate) collection_filter: Option<(PathBuf, String)>,
     /// Marquee selection in progress.
     marquee: Option<marquee::Marquee>,
     list_bounds: marquee::ListBounds,
@@ -1336,6 +1339,7 @@ impl Explorer {
             path_bar: path_bar::PathBar::new(path_input),
             quick_switch_at: None,
             quick_switch_arm: 0,
+            collection_filter: None,
             marquee: None,
             list_bounds: marquee::ListBounds::default(),
             row_slots: view::RowSlots::new(),
