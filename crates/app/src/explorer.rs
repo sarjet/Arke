@@ -363,6 +363,17 @@ pub(crate) enum ErrorAction {
     OpenDefault(PathBuf),
 }
 
+/// A collection script that just ran, shown in the status row (`status_chip.rs`).
+#[derive(Clone, Debug)]
+pub(crate) struct ScriptNotice {
+    /// The command line, as run (with the interpreter, for a `.py`).
+    pub(crate) command: String,
+    /// When it ran: the row shows it for `status_chip::SCRIPT_NOTICE`.
+    pub(crate) at: Instant,
+    /// A click copied it: the row says so until it goes.
+    pub(crate) copied: bool,
+}
+
 #[derive(Clone)]
 pub(crate) struct Services {
     pub(crate) fs: Arc<dyn Fs>,
@@ -943,6 +954,9 @@ pub(crate) struct Explorer {
     /// A folder collection's `(folder, query)`: the filter it opened this pane with, put back
     /// when the tab or the path bar is clicked (`filters.rs`).
     pub(crate) collection_filter: Option<(PathBuf, String)>,
+    /// The collection script that just ran: its command line, shown in the status row for
+    /// `status_chip::SCRIPT_NOTICE`; clicking it copies the command (`status_chip.rs`).
+    pub(crate) script_notice: Option<ScriptNotice>,
     /// Marquee selection in progress.
     marquee: Option<marquee::Marquee>,
     list_bounds: marquee::ListBounds,
@@ -1340,6 +1354,7 @@ impl Explorer {
             quick_switch_at: None,
             quick_switch_arm: 0,
             collection_filter: None,
+            script_notice: None,
             marquee: None,
             list_bounds: marquee::ListBounds::default(),
             row_slots: view::RowSlots::new(),

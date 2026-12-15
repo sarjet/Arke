@@ -16,14 +16,70 @@
 //!   the counts then, in a status line of no size.
 
 use arke_core::format::{format_count, format_size};
-use gpui::{AnyElement, App, ClickEvent, Context, div, prelude::*};
+use gpui::{AnyElement, App, ClickEvent, Context, Window, div, prelude::*};
 use rust_i18n::t;
 
-use super::Explorer;
+use super::{Explorer, ScriptNotice};
 use crate::a11y::A11yExt as _;
 use crate::theme;
 
+/// How long a collection script's command stays in the status row.
+const SCRIPT_NOTICE: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl Explorer {
+    /// Shows the command line of the collection script that just ran in the status row for
+    /// [`SCRIPT_NOTICE`] seconds; clicking it copies the command. A newer script replaces it.
+    pub(crate) fn show_script_notice(
+        &mut self,
+        command: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = std::time::Instant::now();
+        self.script_notice = Some(ScriptNotice {
+            command,
+            at,
+            copied: false,
+        });
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(SCRIPT_NOTICE).await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                if this.script_notice.as_ref().is_some_and(|n| n.at == at) {
+                    this.script_notice = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// What the status row says while a script's command is showing, or `None` when it isn't.
+    fn script_notice_text(&self) -> Option<String> {
+        let notice = self.script_notice.as_ref()?;
+        if notice.at.elapsed() >= SCRIPT_NOTICE {
+            return None;
+        }
+        Some(if notice.copied {
+            t!("script.notice_copied").into_owned()
+        } else {
+            notice.command.clone()
+        })
+    }
+
+    /// A click on the script command: copy the whole command line (interpreter included).
+    fn copy_script_notice(&mut self, cx: &mut Context<Self>) {
+        let Some(notice) = self.script_notice.as_mut() else {
+            return;
+        };
+        if let Err(err) = self.services.shell.set_clipboard_text(&notice.command) {
+            log::warn!("collections: copy script command: {err}");
+            return;
+        }
+        notice.copied = true;
+        cx.notify();
+    }
+
     /// What the row says: the folder's or the search's info ("6 items"), and with a selection
     /// "1 selected · 12 B". `None` where no list is shown for it to count (a folder that failed to
     /// open, an empty disc).
@@ -70,11 +126,14 @@ impl Explorer {
     /// screen readers.
     pub(super) fn render_status_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let texts = self.status_texts(cx);
+        let script = self.script_notice_text();
         let spoken = crate::a11y::active()
             .then(|| {
-                texts
-                    .as_ref()
-                    .map(|(info, selection)| join(info, selection.as_deref(), ", "))
+                script.clone().or_else(|| {
+                    texts
+                        .as_ref()
+                        .map(|(info, selection)| join(info, selection.as_deref(), ", "))
+                })
             })
             .flatten();
         if !self.display.status_chip {
@@ -90,6 +149,49 @@ impl Explorer {
         }
         if self.failed.is_some() {
             return None;
+        }
+        // A collection script just ran: the row shows its command (click copies it) instead of
+        // the count, for a few seconds.
+        if let Some(script) = script {
+            let notice = self.script_notice.as_ref();
+            let copied = notice.is_some_and(|n| n.copied);
+            let command = notice.map(|n| n.command.clone()).unwrap_or_default();
+            let tip = if copied {
+                command
+            } else {
+                format!("{}\n{}", t!("script.notice_tip"), command)
+            };
+            return Some(
+                div()
+                    .id("status-row")
+                    .debug_selector(|| "status-row".to_owned())
+                    .a11y_lazy(gpui::Role::Status, move || spoken.unwrap_or_default())
+                    .flex_none()
+                    .h(theme::s_24())
+                    .flex()
+                    .items_center()
+                    .gap(theme::s_16())
+                    .pl(theme::list_inset() + super::layout::row_pad_l())
+                    .pr(theme::s_16())
+                    .overflow_hidden()
+                    .text_size(theme::fs_12())
+                    .text_color(theme::text_subtle())
+                    .child(
+                        div()
+                            .id("status-row-script")
+                            .debug_selector(|| "status-row-script".to_owned())
+                            .min_w_0()
+                            .truncate()
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(theme::text()))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.copy_script_notice(cx)
+                            }))
+                            .tooltip(crate::workspace::tooltip(tip))
+                            .child(script),
+                    )
+                    .into_any_element(),
+            );
         }
         let (info, selection) = texts.unwrap_or_default();
         // A click on the count shows or hides the folder's size; the tooltip says so.
@@ -147,8 +249,10 @@ impl Explorer {
     /// The row's text as a screen reader reads it ("6 items, 1 selected · 12 B"), for the
     /// window's status bar (`workspace/render.rs`), also while the row is hidden.
     pub(crate) fn status_line(&self, cx: &App) -> Option<String> {
-        self.status_texts(cx)
-            .map(|(info, selection)| join(&info, selection.as_deref(), ", "))
+        self.script_notice_text().or_else(|| {
+            self.status_texts(cx)
+                .map(|(info, selection)| join(&info, selection.as_deref(), ", "))
+        })
     }
 }
 

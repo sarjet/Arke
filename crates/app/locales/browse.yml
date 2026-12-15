@@ -1718,6 +1718,28 @@ info.size_hide:
   ru: "Скрыть размер папки"
   fr: "Masquer la taille du dossier"
   ko: "폴더 크기 숨기기"
+script.notice_tip:
+  en: Click to copy the command
+  zh-TW: 點擊複製指令
+  zh-CN: 点击复制指令
+  de: Klicken, um den Befehl zu kopieren
+  es: Haz clic para copiar el comando
+  pt-BR: Clique para copiar o comando
+  ja: クリックしてコマンドをコピー
+  ru: "Нажмите, чтобы скопировать команду"
+  fr: "Cliquer pour copier la commande"
+  ko: "클릭하여 명령 복사"
+script.notice_copied:
+  en: Script command copied
+  zh-TW: 已複製腳本指令
+  zh-CN: 已复制脚本指令
+  de: Skriptbefehl kopiert
+  es: Comando del script copiado
+  pt-BR: Comando do script copiado
+  ja: スクリプトのコマンドをコピーしました
+  ru: "Команда скрипта скопирована"
+  fr: "Commande du script copiée"
+  ko: "스크립트 명령을 복사했습니다"
 info.loading:
   en: Loading…
   zh-TW: 載入中…
