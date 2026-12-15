@@ -83,6 +83,19 @@ impl Workspace {
                     explorer.apply_collection_filter(entry.path.clone(), query, window, cx);
                 });
             }
+            // A `script` on the place runs as the collection opens it (the tab still opens as
+            // usual). If nothing could be started, the tab says so; its exit is only logged.
+            if let Some(script) = &entry.script {
+                if let Err(err) = crate::collections::run_script(script.clone()) {
+                    log::warn!("collections: script {script:?}: {err}");
+                    let message = rust_i18n::t!("sidebar.collections_script_failed", error = err)
+                        .into_owned();
+                    view.update(cx, |explorer, cx| {
+                        explorer.notice.text = Some(message);
+                        cx.notify();
+                    });
+                }
+            }
             if entry.is_dir {
                 continue;
             }

@@ -56,6 +56,9 @@ pub(crate) struct Entry {
     /// The search box's query for this place (`ext:map,elf,hex dm:1800s`), from `filter` and
     /// `pretime`; `None` shows everything.
     pub(crate) query: Option<String>,
+    /// The command this place's `script` asks for, with `{pycd}`, `{cd}`, `{path}`, `{dname}`,
+    /// `{fn}` and `{e}` filled in: program, then its arguments. `None` when there is no script.
+    pub(crate) script: Option<Vec<String>>,
 }
 
 static COLLECTIONS: OnceLock<RwLock<Vec<Collection>>> = OnceLock::new();
@@ -139,9 +142,9 @@ fn setting_path() -> Option<PathBuf> {
 /// the space back after the fields' names.
 fn normalize(text: &str) -> String {
     /// Field names a flow entry writes as `name:value`.
-    const KEYS: [&str; 11] = [
-        "pretime", "fsize", "fszie", "size", "filter", "default", "path", "text", "name", "list",
-        "cd",
+    const KEYS: [&str; 13] = [
+        "pretime", "fsize", "fszie", "script", "default", "filter", "path", "text", "name", "pycd",
+        "size", "list", "cd",
     ];
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len() + 8);
@@ -227,6 +230,9 @@ struct RawCollection {
     /// The base of the relative `paths`; the file's folder when empty.
     #[serde(default)]
     cd: String,
+    /// The folder `{pycd}` in a script stands for; `cd` when empty.
+    #[serde(default)]
+    pycd: String,
     #[serde(default)]
     paths: Vec<RawPath>,
 }
@@ -247,6 +253,10 @@ struct RawPath {
     /// spelling the sample had; both are read.
     #[serde(default, alias = "fszie")]
     fsize: String,
+    /// `"{pycd}/script.py --cd {path} --arg"`: run this when the collection opens this place.
+    /// A `.py` script runs with Python (`python`, then `py -3`, then `python3`).
+    #[serde(default)]
+    script: String,
 }
 
 fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
@@ -258,6 +268,20 @@ fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
             cd
         } else {
             base.join(cd)
+        }
+    };
+    let pycd = {
+        let raw_pycd = raw.pycd.trim();
+        if raw_pycd.is_empty() {
+            cd.clone()
+        } else {
+            let pycd = PathBuf::from(raw_pycd);
+            let pycd = if pycd.is_absolute() {
+                pycd
+            } else {
+                base.join(pycd)
+            };
+            std::path::absolute(&pycd).unwrap_or(pycd)
         }
     };
     let entries: Vec<Entry> = raw
@@ -281,12 +305,14 @@ fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
             // opens as itself instead of as its parent.
             let is_dir = path.is_dir() || (!exists && path.extension().is_none());
             let text = fill(&entry.text, &path, is_dir);
+            let script = parse_script(&entry.script, &cd, &pycd, &path, is_dir);
             Some(Entry {
                 text,
                 path,
                 is_dir,
                 exists,
                 query: entry_query(&entry.filter, &entry.fsize, &entry.pretime),
+                script,
             })
         })
         .collect();
@@ -410,6 +436,172 @@ fn size_display(text: &str) -> Option<String> {
     Some(format!("{sign}{number}{unit}"))
 }
 
+/// The `script` command for one place: its tokens with `{pycd}`, `{cd}`, `{path}`, `{dname}`,
+/// `{fn}` and `{e}` filled in. A relative script (`script.py`, `tools\build.py`) is taken from
+/// `pycd`.
+fn parse_script(
+    template: &str,
+    cd: &Path,
+    pycd: &Path,
+    path: &Path,
+    is_dir: bool,
+) -> Option<Vec<String>> {
+    let template = template.trim();
+    if template.is_empty() {
+        return None;
+    }
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let dname = if is_dir {
+        name
+    } else {
+        path.parent()
+            .and_then(Path::file_name)
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    };
+    let fn_ = path
+        .file_stem()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let ext = path
+        .extension()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let pycd_text = pycd.display().to_string();
+    let pycd_text = pycd_text.trim_end_matches(['\\', '/']);
+    let cd_text = cd.display().to_string();
+    let cd_text = cd_text.trim_end_matches(['\\', '/']);
+    let path_text = path.display().to_string();
+    let mut tokens: Vec<String> = split_command(template)
+        .into_iter()
+        .map(|token| {
+            token
+                .replace("{pycd}", pycd_text)
+                .replace("{cd}", cd_text)
+                .replace("{path}", &path_text)
+                .replace("{dname}", &dname)
+                .replace("{fn}", &fn_)
+                .replace("{e}", &ext)
+        })
+        .collect();
+    if let Some(first) = tokens.first_mut() {
+        let program = Path::new(first.as_str());
+        let relative_script = !program.is_absolute()
+            && (first.contains(['\\', '/']) || first.to_ascii_lowercase().ends_with(".py"));
+        if relative_script {
+            *first = Path::new(pycd_text)
+                .join(first.as_str())
+                .display()
+                .to_string();
+        }
+    }
+    Some(tokens)
+}
+
+/// Splits a command line into arguments: whitespace separates, `"..."` and `'...'` group (their
+/// quotes are dropped). An empty quoted argument is kept.
+fn split_command(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut started = false;
+    for ch in text.chars() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => current.push(ch),
+            None if ch == '"' || ch == '\'' => {
+                quote = Some(ch);
+                started = true;
+            }
+            None if ch.is_whitespace() => {
+                if started {
+                    out.push(std::mem::take(&mut current));
+                    started = false;
+                }
+            }
+            None => {
+                current.push(ch);
+                started = true;
+            }
+        }
+    }
+    if started {
+        out.push(current);
+    }
+    out
+}
+
+/// Starts a collection's `script` in the background. A `.py` runs through Python (`python`,
+/// then `py -3`, then `python3`), a `.cmd`/`.bat` through `cmd /C`, anything else directly.
+/// Returns once it started; its exit is logged. `Err` when nothing could be started.
+pub(crate) fn run_script(argv: Vec<String>) -> Result<(), String> {
+    let first = argv
+        .first()
+        .cloned()
+        .ok_or_else(|| "empty script".to_owned())?;
+    let rest: Vec<String> = argv[1..].to_vec();
+    let lower = first.to_ascii_lowercase();
+    log::info!("collections: running script {argv:?}");
+    let mut child = if lower.ends_with(".py") {
+        let mut started = None;
+        let mut last = None;
+        for (program, lead) in [
+            ("python", &[][..]),
+            ("py", &["-3"][..]),
+            ("python3", &[][..]),
+        ] {
+            match spawn_command(program, lead, Some(&first), &rest) {
+                Ok(child) => {
+                    started = Some(child);
+                    break;
+                }
+                Err(err) => last = Some(err),
+            }
+        }
+        started.ok_or_else(|| {
+            last.map_or_else(
+                || "no Python found".to_owned(),
+                |err| format!("no Python found ({err})"),
+            )
+        })?
+    } else if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+        spawn_command("cmd", &["/C"], Some(&first), &rest).map_err(|err| err.to_string())?
+    } else {
+        spawn_command(&first, &[], None, &rest).map_err(|err| err.to_string())?
+    };
+    let label = argv.join(" ");
+    let _ = std::thread::Builder::new()
+        .name("collection-script".into())
+        .spawn(move || match child.wait() {
+            Ok(status) if status.success() => log::info!("collections: script finished: {label}"),
+            Ok(status) => log::warn!("collections: script {label} exited with {status}"),
+            Err(err) => log::warn!("collections: script {label}: {err}"),
+        });
+    Ok(())
+}
+
+/// `program` with `lead` flags, `script` when it is a `.py`/`.cmd`, then `args`, in a console of
+/// its own that isn't shown.
+fn spawn_command(
+    program: &str,
+    lead: &[&str],
+    script: Option<&str>,
+    args: &[String],
+) -> std::io::Result<std::process::Child> {
+    let mut command = std::process::Command::new(program);
+    command.args(lead);
+    if let Some(script) = script {
+        command.arg(script);
+    }
+    command.args(args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        // CREATE_NO_WINDOW: no console window flashes for a background script.
+        command.creation_flags(0x0800_0000);
+    }
+    command.spawn()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,8 +617,9 @@ openfolers:
     text: xp3201
     default: 1
     cd: C:\Users\Administrator\Desktop\
+    pycd: D:\dir2\
     paths:
-      - { text: "[xp] xpd05",   path:arke\dist\Arke-0.12.3-QuickSwitch-x64-portable, fszie:"[1k,1m]", pretime: 30:00:00, filter:"*.map,*.elf,*.hex" }
+      - { text: "[xp] xpd05",   path:arke\dist\Arke-0.12.3-QuickSwitch-x64-portable, script:"{pycd}/script.py --cd {path} --arg", fszie:"[1k,1m]", pretime: 30:00:00, filter:"*.map,*.elf,*.hex" }
       - { text: "[xp] xpd0511", path:./xpd0511 }
 "#;
         let raw: File = serde_saphyr::from_str(&normalize(text)).expect("the file parses");
@@ -443,6 +636,48 @@ openfolers:
             Some("ext:map,elf,hex fs:[1KB,1MB] dm:108000s")
         );
         assert_eq!(entries[1].query, None);
+        let script = entries[0].script.as_ref().expect("the script is read");
+        assert_eq!(script[0], r"D:\dir2/script.py");
+        assert_eq!(script[1], "--cd");
+        assert!(
+            script[2].ends_with(r"arke\dist\Arke-0.12.3-QuickSwitch-x64-portable"),
+            "the place's path: {}",
+            script[2]
+        );
+        assert_eq!(script[3], "--arg");
+        assert_eq!(entries[1].script, None);
+    }
+
+    /// `script` tokens: `{pycd}`, `{path}`, `{dname}`, `{fn}`, `{e}`; quotes group; a relative
+    /// script comes from `pycd`.
+    #[test]
+    fn scripts_take_pycd_path_and_quotes() {
+        let cd = Path::new(r"C:\work\proj");
+        let pycd = Path::new(r"D:\dir2");
+        let path = Path::new(r"C:\work\proj\out\a.map");
+        let argv = parse_script(
+            r#"script.py --cd "{path}" --name {dname} --file {fn}.{e} --out "C:\some dir""#,
+            cd,
+            pycd,
+            path,
+            false,
+        )
+        .expect("a script");
+        assert_eq!(
+            argv,
+            vec![
+                r"D:\dir2\script.py".to_owned(),
+                "--cd".to_owned(),
+                r"C:\work\proj\out\a.map".to_owned(),
+                "--name".to_owned(),
+                "out".to_owned(),
+                "--file".to_owned(),
+                "a.map".to_owned(),
+                "--out".to_owned(),
+                r"C:\some dir".to_owned(),
+            ]
+        );
+        assert_eq!(parse_script("   ", cd, pycd, path, false), None);
     }
 
     #[test]

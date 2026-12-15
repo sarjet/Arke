@@ -294,6 +294,17 @@ sidebar.collections_pop:
   ru: "Восстановить вкладки до этой коллекции"
   fr: "Restaurer les onglets d'avant cette collection"
   ko: "이 컬렉션 이전의 탭 복원"
+sidebar.collections_script_failed:
+  en: "Could not run the script: %{error}"
+  zh-TW: "無法執行腳本：%{error}"
+  zh-CN: "无法运行脚本：%{error}"
+  de: "Skript konnte nicht gestartet werden: %{error}"
+  es: "No se pudo ejecutar el script: %{error}"
+  pt-BR: "Não foi possível executar o script: %{error}"
+  ja: "スクリプトを実行できませんでした: %{error}"
+  ru: "Не удалось запустить скрипт: %{error}"
+  fr: "Impossible d'exécuter le script : %{error}"
+  ko: "스크립트를 실행하지 못했습니다: %{error}"
 sidebar.collections_places:
   en: "%{count} places"
   zh-TW: "%{count} 個位置"
