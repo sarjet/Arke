@@ -268,6 +268,7 @@ impl Workspace {
         self.activate(ix, window, cx);
         self.arm_active_quick_switch(window, cx);
         self.restore_active_collection_filter(window, cx);
+        self.run_active_tab_script(window, cx);
     }
 
     /// A half of a split tab clicked: that pane comes forward and is armed for Quick Switch.
@@ -281,6 +282,13 @@ impl Workspace {
         self.activate_pane(tab_ix, pane_ix, window, cx);
         self.arm_active_quick_switch(window, cx);
         self.restore_active_collection_filter(window, cx);
+        self.run_active_tab_script(window, cx);
+    }
+
+    /// A tab click runs the place's script when it says `scriptrun: true` (`explorer/script.rs`).
+    fn run_active_tab_script(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self.active_view().clone();
+        view.update(cx, |explorer, cx| explorer.run_tab_script(window, cx));
     }
 
     fn arm_active_quick_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {

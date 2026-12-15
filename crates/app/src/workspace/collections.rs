@@ -83,9 +83,15 @@ impl Workspace {
                     explorer.apply_collection_filter(entry.path.clone(), query, window, cx);
                 });
             }
-            // A `script` on the place runs as the collection opens it (the tab still opens as
-            // usual). If nothing could be started, the tab says so; its exit is only logged.
-            if let Some(script) = &entry.script {
+            // A `scriptrun: true` place runs its script when its tab is clicked (`scriptrun.rs`).
+            let tab_script = entry.script.clone().filter(|_| entry.script_run_on_tab);
+            view.update(cx, |explorer, _| explorer.set_tab_script(tab_script));
+            // A `script` on the place runs as the collection opens it, unless the collection says
+            // `scriptrun_onclick_openfolders: false` (then only its tab click runs it). If nothing
+            // could be started, the tab says so; its exit is only logged.
+            if collection.script_on_open
+                && let Some(script) = &entry.script
+            {
                 match crate::collections::run_script(script.clone()) {
                     Ok(command) => {
                         // The status row says what ran for a few seconds; a click copies it.

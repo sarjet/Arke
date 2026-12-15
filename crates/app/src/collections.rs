@@ -39,6 +39,10 @@ pub(crate) struct Collection {
     pub(crate) text: String,
     /// The entry whose tab comes to the front.
     pub(crate) default: usize,
+    /// `scriptrun_onclick_openfolders`: run the paths' scripts as the collection opens them
+    /// (true unless the file says false). With false, only a tab click runs a script marked
+    /// `scriptrun: true`.
+    pub(crate) script_on_open: bool,
     pub(crate) entries: Vec<Entry>,
 }
 
@@ -56,9 +60,13 @@ pub(crate) struct Entry {
     /// The search box's query for this place (`ext:map,elf,hex dm:1800s`), from `filter` and
     /// `pretime`; `None` shows everything.
     pub(crate) query: Option<String>,
-    /// The command this place's `script` asks for, with `{pycd}`, `{cd}`, `{path}`, `{dname}`,
-    /// `{fn}` and `{e}` filled in: program, then its arguments. `None` when there is no script.
+    /// The command this place's `script` asks for, with `{pycd}`, `{cd}`, `{pwd}`, `{path}`,
+    /// `{dname}`, `{fn}` and `{e}` filled in: program, then its arguments. `None` when there is
+    /// no script.
     pub(crate) script: Option<Vec<String>>,
+    /// `scriptrun`: clicking this place's tab runs its `script` (also when the collection was
+    /// opened with `scriptrun_onclick_openfolders: false`).
+    pub(crate) script_run_on_tab: bool,
 }
 
 static COLLECTIONS: OnceLock<RwLock<Vec<Collection>>> = OnceLock::new();
@@ -142,9 +150,22 @@ fn setting_path() -> Option<PathBuf> {
 /// the space back after the fields' names.
 fn normalize(text: &str) -> String {
     /// Field names a flow entry writes as `name:value`.
-    const KEYS: [&str; 13] = [
-        "pretime", "fsize", "fszie", "script", "default", "filter", "path", "text", "name", "pycd",
-        "size", "list", "cd",
+    const KEYS: [&str; 15] = [
+        "scriptrun_onclick_openfolders",
+        "scriptrun",
+        "pretime",
+        "fsize",
+        "fszie",
+        "script",
+        "default",
+        "filter",
+        "path",
+        "text",
+        "name",
+        "pycd",
+        "size",
+        "list",
+        "cd",
     ];
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len() + 8);
@@ -233,8 +254,16 @@ struct RawCollection {
     /// The folder `{pycd}` in a script stands for; `cd` when empty.
     #[serde(default)]
     pycd: String,
+    /// Run the paths' scripts when the collection opens them (default true; false: only clicking
+    /// a tab whose path says `scriptrun: true` runs its script).
+    #[serde(default = "yes")]
+    scriptrun_onclick_openfolders: bool,
     #[serde(default)]
     paths: Vec<RawPath>,
+}
+
+const fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -257,6 +286,9 @@ struct RawPath {
     /// A `.py` script runs with Python (`python`, then `py -3`, then `python3`).
     #[serde(default)]
     script: String,
+    /// Run this place's `script` when its tab is clicked (`false` unless set).
+    #[serde(default)]
+    scriptrun: bool,
 }
 
 fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
@@ -313,6 +345,7 @@ fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
                 exists,
                 query: entry_query(&entry.filter, &entry.fsize, &entry.pretime),
                 script,
+                script_run_on_tab: entry.scriptrun,
             })
         })
         .collect();
@@ -331,6 +364,7 @@ fn build(base: &Path, raw: RawCollection) -> Option<Collection> {
     Some(Collection {
         text,
         default: raw.default.min(entries.len() - 1),
+        script_on_open: raw.scriptrun_onclick_openfolders,
         entries,
     })
 }
@@ -468,16 +502,16 @@ fn parse_script(
     let ext = path
         .extension()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let pycd_text = pycd.display().to_string();
-    let pycd_text = pycd_text.trim_end_matches(['\\', '/']);
-    let cd_text = cd.display().to_string();
-    let cd_text = cd_text.trim_end_matches(['\\', '/']);
-    let path_text = path.display().to_string();
+    let pycd_text = win_path(pycd.display().to_string().trim_end_matches(['\\', '/']));
+    let cd_text = win_path(cd.display().to_string().trim_end_matches(['\\', '/']));
+    let path_text = win_path(&path.display().to_string());
     let pwd_text = if is_dir {
         path_text.clone()
     } else {
-        path.parent()
-            .map_or_else(|| path_text.clone(), |parent| parent.display().to_string())
+        path.parent().map_or_else(
+            || path_text.clone(),
+            |parent| win_path(&parent.display().to_string()),
+        )
     };
     let mut tokens: Vec<String> = split_command(template)
         .into_iter()
@@ -496,8 +530,8 @@ fn parse_script(
                 token = token.replace(pattern, value);
             }
             token
-                .replace("{pycd}", pycd_text)
-                .replace("{cd}", cd_text)
+                .replace("{pycd}", pycd_text.as_str())
+                .replace("{cd}", cd_text.as_str())
                 .replace("{pwd}", &pwd_text)
                 .replace("{path}", &path_text)
                 .replace("{dname}", &dname)
@@ -510,13 +544,33 @@ fn parse_script(
         let relative_script = !program.is_absolute()
             && (first.contains(['\\', '/']) || first.to_ascii_lowercase().ends_with(".py"));
         if relative_script {
-            *first = Path::new(pycd_text)
+            *first = Path::new(pycd_text.as_str())
                 .join(first.as_str())
                 .display()
                 .to_string();
         }
     }
+    // Paths in the command use one separator: `\` on Windows, however the file wrote them.
+    for token in &mut tokens {
+        let path_like =
+            token.starts_with("\\\\") || (token.len() >= 2 && token.as_bytes()[1] == b':');
+        if path_like {
+            *token = win_path(token);
+        }
+    }
     Some(tokens)
+}
+
+/// A path with the platform's separator (Windows `\`), whichever separator the file wrote.
+fn win_path(text: &str) -> String {
+    #[cfg(windows)]
+    {
+        text.replace('/', "\\")
+    }
+    #[cfg(not(windows))]
+    {
+        text.to_owned()
+    }
 }
 
 /// Splits a command line into arguments: whitespace separates, `"..."` and `'...'` group (their
@@ -674,8 +728,9 @@ openfolers:
     default: 1
     cd: C:\Users\Administrator\Desktop\
     pycd: D:\dir2\
+    scriptrun_onclick_openfolders: false
     paths:
-      - { text: "[xp] xpd05",   path:arke\dist\Arke-0.12.3-QuickSwitch-x64-portable, script:"{pycd}/script.py --cd {cd}/{path} --arg", fszie:"[1k,1m]", pretime: 30:00:00, filter:"*.map,*.elf,*.hex" }
+      - { text: "[xp] xpd05",   path:arke\dist\Arke-0.12.3-QuickSwitch-x64-portable, scriptrun: true, script:"{pycd}/script.py --cd {cd}/{path} --arg", fszie:"[1k,1m]", pretime: 30:00:00, filter:"*.map,*.elf,*.hex" }
       - { text: "[xp] xpd0511", path:./xpd0511 }
 "#;
         let raw: File = serde_saphyr::from_str(&normalize(text)).expect("the file parses");
@@ -692,8 +747,14 @@ openfolers:
             Some("ext:map,elf,hex fs:[1KB,1MB] dm:108000s")
         );
         assert_eq!(entries[1].query, None);
+        assert!(
+            !collections[0].script_on_open,
+            "scriptrun_onclick_openfolders: false"
+        );
+        assert!(entries[0].script_run_on_tab, "scriptrun: true");
+        assert!(!entries[1].script_run_on_tab);
         let script = entries[0].script.as_ref().expect("the script is read");
-        assert_eq!(script[0], r"D:\dir2/script.py");
+        assert_eq!(script[0], r"D:\dir2\script.py");
         assert_eq!(script[1], "--cd");
         assert!(
             script[2].ends_with(r"arke\dist\Arke-0.12.3-QuickSwitch-x64-portable"),
@@ -762,6 +823,28 @@ openfolers:
             ]
         );
         assert_eq!(parse_script("   ", cd, pycd, path, false), None);
+    }
+
+    /// Paths in the command use one separator (`\` on Windows) whichever the file wrote.
+    #[test]
+    fn script_paths_have_one_separator() {
+        let argv = parse_script(
+            r#"{pycd}/run.py --cd {cd}/{path} --arg"#,
+            Path::new("C:/Temp/sptest"),
+            Path::new("C:/Temp/sptest"),
+            Path::new(r"C:\Temp\sptest"),
+            true,
+        )
+        .expect("a script");
+        assert_eq!(
+            argv,
+            vec![
+                r"C:\Temp\sptest\run.py".to_owned(),
+                "--cd".to_owned(),
+                r"C:\Temp\sptest".to_owned(),
+                "--arg".to_owned(),
+            ]
+        );
     }
 
     #[test]

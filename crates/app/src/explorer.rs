@@ -65,6 +65,7 @@ mod refresh_flash;
 #[cfg(test)]
 pub(crate) use refresh_flash::TINT as REFRESH_TINT;
 pub(crate) mod scope;
+mod script;
 mod search;
 pub(crate) mod search_select;
 mod search_tokens;
@@ -957,6 +958,9 @@ pub(crate) struct Explorer {
     /// The collection script that just ran: its command line, shown in the status row for
     /// `status_chip::SCRIPT_NOTICE`; clicking it copies the command (`status_chip.rs`).
     pub(crate) script_notice: Option<ScriptNotice>,
+    /// The collection script this pane runs when its tab is clicked (`scriptrun: true`);
+    /// `None` for the other tabs (`script.rs`).
+    pub(crate) tab_script: Option<Vec<String>>,
     /// Marquee selection in progress.
     marquee: Option<marquee::Marquee>,
     list_bounds: marquee::ListBounds,
@@ -1355,6 +1359,7 @@ impl Explorer {
             quick_switch_arm: 0,
             collection_filter: None,
             script_notice: None,
+            tab_script: None,
             marquee: None,
             list_bounds: marquee::ListBounds::default(),
             row_slots: view::RowSlots::new(),
