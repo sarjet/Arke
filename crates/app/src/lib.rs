@@ -192,6 +192,13 @@ pub(crate) const INDEXD_ARG: &str = "--indexd";
 /// Runs Arke with this process's command line: what `arke.exe` does (its `main` only calls
 /// this). Returns the process's exit code.
 pub fn run() -> std::process::ExitCode {
+    // Inherited from an Electron host (VS Code's extension host, an AI harness, ...): an
+    // Electron app opened from Arke (Typora for a .md, say) would run as Node and exit at once.
+    // Arke is not Electron; the files it hands to Windows should not carry this. SAFETY: at the
+    // very start, before any other thread reads the environment.
+    unsafe {
+        std::env::remove_var("ELECTRON_RUN_AS_NODE");
+    }
     text_input::set_edit_labels(edit_label);
     let args = text_args();
     // Started by the system's permission prompt (Linux's `pkexec`), the program is only the
