@@ -9,8 +9,9 @@ use std::time::Duration;
 use arke_core::wide;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, POINT};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
-    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
+    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
@@ -327,6 +328,89 @@ pub fn set_clipboard_files(files: &ClipboardFiles) -> Result<u32, PlatformError>
 /// (Remote items, virtual files that can't be read without Arke, are the app's to take off.)
 pub fn render_clipboard_on_quit() {
     lazy_clipboard::render_all_now();
+}
+
+/// A copy of the clipboard's contents; see [`clipboard_snapshot`]. Used to borrow the clipboard
+/// for a moment (Quick Switch pastes a folder into a dialog) and put the earlier contents back.
+#[derive(Debug, Default)]
+pub struct ClipboardSnapshot {
+    /// Clipboard format id and a copy of its global memory.
+    formats: Vec<(u32, Vec<u8>)>,
+    /// Whether everything the clipboard offered was copied. False when a format couldn't be read,
+    /// or the clipboard held a format that isn't global memory (a bitmap handle, an owner-drawn
+    /// one, an app-private format); putting back a snapshot like that would lose it, so the
+    /// clipboard shouldn't be borrowed then.
+    complete: bool,
+}
+
+impl ClipboardSnapshot {
+    /// Whether everything the clipboard offered is in the snapshot.
+    pub fn is_complete(&self) -> bool {
+        self.complete
+    }
+}
+
+/// Formats whose data isn't a block of global memory (GDI handles, owner-drawn, app-private):
+/// they can't be copied into a snapshot.
+fn skips_snapshot(format: u32) -> bool {
+    matches!(
+        format,
+        0x0002 | 0x0003 | 0x0009 | 0x000E | 0x0080..=0x00FE | 0x0200..=0x03FF
+    )
+}
+
+/// Copies the clipboard's formats into memory (text, files, pictures as `CF_DIB`/PNG, HTML,
+/// RTF, ...). `Ok(None)` when the clipboard is empty; `Err` when it can't be opened. A delayed
+/// format makes its owner render it, so this runs on a background thread.
+pub fn clipboard_snapshot() -> Result<Option<ClipboardSnapshot>, PlatformError> {
+    let _clipboard = OpenedClipboard::open(None)?;
+    let mut formats: Vec<(u32, Vec<u8>)> = Vec::new();
+    let mut complete = true;
+    let mut format = 0u32;
+    loop {
+        // SAFETY: the clipboard is open on this thread; 0 starts the enumeration.
+        format = unsafe { EnumClipboardFormats(format) };
+        if format == 0 {
+            break;
+        }
+        if skips_snapshot(format) {
+            complete = false;
+            continue;
+        }
+        // SAFETY: the clipboard is open and offers `format`.
+        let handle = match unsafe { GetClipboardData(format) } {
+            Ok(handle) => handle,
+            Err(_) => {
+                complete = false;
+                continue;
+            }
+        };
+        // SAFETY: a clipboard handle; global memory for the formats kept above.
+        match unsafe { global_bytes(HGLOBAL(handle.0)) } {
+            Some(bytes) => formats.push((format, bytes)),
+            None => complete = false,
+        }
+    }
+    if formats.is_empty() && complete {
+        return Ok(None);
+    }
+    Ok(Some(ClipboardSnapshot { formats, complete }))
+}
+
+/// Puts a snapshot back on the clipboard, replacing what is there now (`EmptyClipboard` first,
+/// as [`set_clipboard_text`] does). Best effort: formats that fail are skipped.
+pub fn restore_clipboard_snapshot(snapshot: &ClipboardSnapshot) -> Result<(), PlatformError> {
+    let window = MessageWindow::new()?;
+    let _clipboard = OpenedClipboard::open(Some(window.0))?;
+    // SAFETY: the clipboard is open on this thread.
+    unsafe { EmptyClipboard() }?;
+    for (format, bytes) in &snapshot.formats {
+        let mut mem = Global::new(bytes)?;
+        // SAFETY: the clipboard is open on this thread; on success the system owns the memory.
+        unsafe { SetClipboardData(*format, mem.handle()) }?;
+        mem.release();
+    }
+    Ok(())
 }
 
 /// Puts `text` on the clipboard.

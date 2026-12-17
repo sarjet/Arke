@@ -3,10 +3,11 @@
 //!
 //! The user clicks Arke's path bar or file list, then switches to a file dialog. A background
 //! thread watches the foreground window while a folder is armed; the first shell file dialog that
-//! comes to the front gets the folder in its address bar (Alt+D, the path, Enter), and the arm is
+//! comes to the front gets the folder in its address bar (Alt+D, paste, Enter), and the arm is
 //! spent: later dialogs are left alone until the user arms again. Arke's own file pickers are
 //! switched too. The dialog's own state (a file name already typed in it, the file type) is left
-//! alone.
+//! alone. The folder is pasted through the clipboard in one go (not typed character by
+//! character); what the clipboard held before is put back right after the paste.
 //!
 //! An arm lasts [`ARM_FOR`]. A dialog that is already open is switched when it takes the
 //! foreground, or right away when it already has it. Only `#32770` windows carrying the shell's
@@ -14,10 +15,11 @@
 //! never typed into.
 //!
 //! The dialog is driven with synthetic keyboard input rather than UI Automation or injection:
-//! Alt+D is the file dialog's own accelerator for its address bar, and the address bar's edit is
-//! distinguishable from the file name box by sitting under the `Address Band Root` (or, on some
-//! Windows versions, `Breadcrumb Parent`) toolbar. Input is checked before it is typed: the
-//! address bar must have the keyboard, or nothing is typed at all.
+//! Alt+D is the file dialog's own accelerator for its address bar, the path is pasted there
+//! (Ctrl+V, the clipboard's earlier contents saved and restored around it), and the address
+//! bar's edit is distinguishable from the file name box by sitting under the `Address Band Root`
+//! (or, on some Windows versions, `Breadcrumb Parent`) toolbar. Input is checked before it is
+//! sent: the address bar must have the keyboard, or nothing is typed at all.
 
 use std::os::windows::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
@@ -30,7 +32,7 @@ use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput,
-    SetFocus, VIRTUAL_KEY, VK_A, VK_CONTROL, VK_D, VK_MENU, VK_RETURN,
+    SetFocus, VIRTUAL_KEY, VK_A, VK_CONTROL, VK_D, VK_MENU, VK_RETURN, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, GA_ROOT, GUITHREADINFO, GetAncestor, GetClassNameW, GetForegroundWindow,
@@ -248,7 +250,8 @@ unsafe extern "system" fn inspect(hwnd: HWND, lparam: LPARAM) -> BOOL {
     BOOL(1)
 }
 
-/// Focuses the dialog's address bar (Alt+D), types `path` and presses Enter.
+/// Focuses the dialog's address bar (Alt+D), pastes `path` (the clipboard is put back right
+/// after) and presses Enter.
 fn navigate(dialog: isize, path: &Path) -> bool {
     let dialog = HWND(dialog as *mut core::ffi::c_void);
     // SAFETY: the dialog is the foreground `#32770` checked by the caller; the input functions
@@ -275,20 +278,39 @@ fn navigate(dialog: isize, path: &Path) -> bool {
             return false;
         }
         std::thread::sleep(Duration::from_millis(80));
-        let mut units: Vec<u16> = path.as_os_str().encode_wide().collect();
-        units.retain(|&unit| unit != 0);
-        // A long path typed as one burst reached Enter half-typed (the dialog's edit is slower
-        // than SendInput): chunks with a small gap, then a wait that grows with the path, so the
-        // whole path is in the address bar before Enter navigates.
-        const CHUNK: usize = 16;
-        for chunk in units.chunks(CHUNK) {
-            if !type_units(chunk) {
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(12));
+        // Paste the whole path in one go instead of typing it character by character: instant,
+        // and no long path can be typed twice or cut short. What the clipboard held before (a
+        // copied file list, text, a picture) is copied and put back as soon as the paste is done.
+        let backup = backup_clipboard();
+        let borrowed = !matches!(backup, ClipboardBackup::Unavailable);
+        let set = borrowed
+            && crate::windows::fileops::set_clipboard_text(&path.display().to_string()).is_ok();
+        let pasted = set && chord(&[VK_CONTROL, VK_V]);
+        if pasted {
+            std::thread::sleep(Duration::from_millis(200));
         }
-        let settle = 220 + u64::try_from(units.len().min(260)).unwrap_or(0);
-        std::thread::sleep(Duration::from_millis(settle));
+        if set {
+            restore_clipboard(backup);
+        }
+        if pasted {
+            // A small gap for the edit to take the pasted text before Enter navigates.
+            std::thread::sleep(Duration::from_millis(120));
+        } else {
+            // No clipboard (busy, or refused): type in chunks as before, so the switch still
+            // works without it.
+            log::debug!("quick switch: clipboard paste unavailable; typing the path");
+            let mut units: Vec<u16> = path.as_os_str().encode_wide().collect();
+            units.retain(|&unit| unit != 0);
+            const CHUNK: usize = 16;
+            for chunk in units.chunks(CHUNK) {
+                if !type_units(chunk) {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            let settle = 220 + u64::try_from(units.len().min(260)).unwrap_or(0);
+            std::thread::sleep(Duration::from_millis(settle));
+        }
         // The folder is in the box from here on: a retry would type it a second time (the
         // "path typed twice" reports), so a failure below counts as handled, not as a retry.
         if GetForegroundWindow() != dialog {
@@ -302,6 +324,43 @@ fn navigate(dialog: isize, path: &Path) -> bool {
         std::thread::sleep(Duration::from_millis(350));
         focus_filename(dialog);
         true
+    }
+}
+
+/// What the clipboard held before Quick Switch borrowed it for the paste.
+enum ClipboardBackup {
+    /// The clipboard was empty: nothing to put back.
+    Empty,
+    /// A copy of what it held, to put back after the paste.
+    Saved(crate::windows::fileops::ClipboardSnapshot),
+    /// It held something that can't be copied (a bitmap handle, an app-private format), or it
+    /// couldn't be read: the clipboard is left alone and the path is typed instead.
+    Unavailable,
+}
+
+/// Saves the clipboard's contents before the paste, or says why the clipboard can't be borrowed.
+fn backup_clipboard() -> ClipboardBackup {
+    match crate::windows::fileops::clipboard_snapshot() {
+        Ok(Some(snapshot)) if snapshot.is_complete() => ClipboardBackup::Saved(snapshot),
+        Ok(Some(_)) => {
+            log::debug!("quick switch: clipboard holds a format that can't be saved; typing");
+            ClipboardBackup::Unavailable
+        }
+        Ok(None) => ClipboardBackup::Empty,
+        Err(err) => {
+            log::debug!("quick switch: clipboard not readable ({err}); typing");
+            ClipboardBackup::Unavailable
+        }
+    }
+}
+
+/// Puts the clipboard back as `backup` recorded it, after the paste. Best effort: if it can't be
+/// restored, the path stays on the clipboard.
+fn restore_clipboard(backup: ClipboardBackup) {
+    if let ClipboardBackup::Saved(snapshot) = backup
+        && let Err(err) = crate::windows::fileops::restore_clipboard_snapshot(&snapshot)
+    {
+        log::debug!("quick switch: clipboard not restored ({err}); the path stays on it");
     }
 }
 

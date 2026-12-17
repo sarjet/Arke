@@ -43,9 +43,9 @@ mod tests;
 mod undo;
 
 pub use clipboard::{
-    Global, clear_clipboard_if, clipboard_data, clipboard_files, clipboard_has_data,
-    clipboard_has_files, clipboard_seq, render_clipboard_on_quit, set_clipboard_files,
-    set_clipboard_text,
+    ClipboardSnapshot, Global, clear_clipboard_if, clipboard_data, clipboard_files,
+    clipboard_has_data, clipboard_has_files, clipboard_seq, clipboard_snapshot,
+    render_clipboard_on_quit, restore_clipboard_snapshot, set_clipboard_files, set_clipboard_text,
 };
 pub use drag::{
     DragOutcome, drag_object_out, drag_out, drag_out_recycled, escape_pressed,
