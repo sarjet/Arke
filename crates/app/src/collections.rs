@@ -150,8 +150,9 @@ fn setting_path() -> Option<PathBuf> {
 /// the space back after the fields' names.
 fn normalize(text: &str) -> String {
     /// Field names a flow entry writes as `name:value`.
-    const KEYS: [&str; 15] = [
+    const KEYS: [&str; 16] = [
         "scriptrun_onclick_openfolders",
+        "altTabAvalidTime",
         "scriptrun",
         "pretime",
         "fsize",
@@ -223,6 +224,9 @@ fn load() -> Vec<Collection> {
             return Vec::new();
         }
     };
+    // The settings outside the collections (`local.quickswitch.altTabAvalidTime`), also when
+    // there are no collections at all.
+    apply_local(&raw.local);
     let base = path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let collections: Vec<Collection> = raw
         .openfolers
@@ -238,6 +242,52 @@ struct File {
     /// The sample file's spelling; the other two are accepted too.
     #[serde(default, alias = "openfolders", alias = "open_folders")]
     openfolers: Vec<RawCollection>,
+    /// Settings that aren't collections (`local.quickswitch...`).
+    #[serde(default)]
+    local: Local,
+}
+
+/// The settings file's `local:` section.
+#[derive(Debug, Default, Deserialize)]
+struct Local {
+    #[serde(default)]
+    quickswitch: QuickSwitch,
+}
+
+/// `local.quickswitch`: Quick Switch's own settings.
+#[derive(Debug, Default, Deserialize)]
+struct QuickSwitch {
+    /// `altTabAvalidTime`: how long an arm waits for its dialog, in seconds (`3` = within 3 s;
+    /// `0` or absent = the default 120 s). `altTabValidTime` and `alt_tab_valid_time` are read too.
+    #[serde(
+        default,
+        rename = "altTabAvalidTime",
+        alias = "altTabValidTime",
+        alias = "alt_tab_valid_time",
+        alias = "alt_tab_a_valid_time"
+    )]
+    alt_tab_avalid_time: Option<f64>,
+}
+
+/// The configured Quick Switch arm lifetime (`local.quickswitch.altTabAvalidTime`), in seconds:
+/// `Some(1..=86400)` for a positive number, `None` when unset or zero (use the default).
+fn local_arm_seconds(local: &Local) -> Option<u64> {
+    local
+        .quickswitch
+        .alt_tab_avalid_time
+        .filter(|secs| secs.is_finite() && *secs > 0.0)
+        .map(|secs| secs.clamp(1.0, 86_400.0).round() as u64)
+}
+
+/// Applies the settings outside the collections: how long Quick Switch keeps an arm.
+fn apply_local(local: &Local) {
+    match local_arm_seconds(local) {
+        Some(secs) => {
+            log::info!("collections: quick switch keeps an arm {secs} s");
+            crate::platform::sys::quick_switch_set_arm_seconds(secs);
+        }
+        None => crate::platform::sys::quick_switch_set_arm_seconds(0),
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -823,6 +873,41 @@ openfolers:
             ]
         );
         assert_eq!(parse_script("   ", cd, pycd, path, false), None);
+    }
+
+    /// `local.quickswitch.altTabAvalidTime`: how many seconds an arm stays valid; 0 or absent
+    /// means the default. `openfolers` next to it still reads.
+    #[test]
+    fn local_quick_switch_valid_time() {
+        let arm = |text: &str| {
+            let raw: File = serde_saphyr::from_str(&normalize(text)).expect("the file parses");
+            local_arm_seconds(&raw.local)
+        };
+        assert_eq!(
+            arm("local:\n  quickswitch:\n    altTabAvalidTime: 3 # sec 表示切换有效时间为3s内\n"),
+            Some(3)
+        );
+        assert_eq!(
+            arm("local:\n  quickswitch:\n    altTabAvalidTime: 2.5\n"),
+            Some(3),
+            "seconds are rounded"
+        );
+        assert_eq!(
+            arm("local:\n  quickswitch:\n    altTabAvalidTime: 0\n"),
+            None
+        );
+        assert_eq!(
+            arm("local:\n  quickswitch:\n    altTabAvalidTime: -5\n"),
+            None
+        );
+        assert_eq!(arm("local:\n  quickswitch: {}\n"), None);
+        assert_eq!(arm(""), None);
+        let raw: File = serde_saphyr::from_str(&normalize(
+            "local:\n  quickswitch:\n    altTabAvalidTime: 3\nopenfolers:\n  - name: a\n    paths:\n      - { text: x, path: . }\n",
+        ))
+        .expect("the file parses");
+        assert_eq!(local_arm_seconds(&raw.local), Some(3));
+        assert_eq!(raw.openfolers.len(), 1);
     }
 
     /// Paths in the command use one separator (`\` on Windows) whichever the file wrote.

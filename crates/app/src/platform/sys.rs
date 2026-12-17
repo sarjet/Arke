@@ -107,6 +107,7 @@ pub(crate) use super::windows::{label_app_window, take_taskbar_identity};
 #[cfg(windows)]
 pub(crate) use arke_platform::windows::quick_switch::{
     arm as quick_switch_arm, retarget as quick_switch_retarget,
+    set_arm_seconds as quick_switch_set_arm_seconds,
 };
 #[cfg(not(windows))]
 pub(crate) fn quick_switch_arm(_path: &std::path::Path) -> bool {
@@ -114,6 +115,8 @@ pub(crate) fn quick_switch_arm(_path: &std::path::Path) -> bool {
 }
 #[cfg(not(windows))]
 pub(crate) fn quick_switch_retarget(_path: &std::path::Path) {}
+#[cfg(not(windows))]
+pub(crate) fn quick_switch_set_arm_seconds(_secs: u64) {}
 
 // Process and system
 // Whether the system is shutting down, and whether the network connection is metered

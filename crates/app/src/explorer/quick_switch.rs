@@ -4,9 +4,9 @@
 //! focus.
 //!
 //! One arm is one switch: the first file dialog that comes to the front gets the folder, then the
-//! arm is spent until the path bar or the file list is clicked again (the platform layer's
-//! two-minute window only bounds the wait when no dialog appears). There is no toast: the small
-//! 🔃 beside "Edit layout" says an arm happened, for [`SHOWN`] seconds.
+//! arm is spent until the path bar or the file list is clicked again (`local.quickswitch.altTabAvalidTime`
+//! seconds, 120 by default, only bounds the wait when no dialog appears). There is no toast: the
+//! small 🔃 beside "Edit layout" says an arm happened, for [`SHOWN`] seconds.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

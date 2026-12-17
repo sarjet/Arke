@@ -9,7 +9,8 @@
 //! alone. The folder is pasted through the clipboard in one go (not typed character by
 //! character); what the clipboard held before is put back right after the paste.
 //!
-//! An arm lasts [`ARM_FOR`]. A dialog that is already open is switched when it takes the
+//! An arm lasts `local.quickswitch.altTabAvalidTime` seconds (default 120; set with
+//! [`set_arm_seconds`]). A dialog that is already open is switched when it takes the
 //! foreground, or right away when it already has it. Only `#32770` windows carrying the shell's
 //! `DirectUIHWND` and `ComboBoxEx32` children are touched, so other programs' message boxes are
 //! never typed into.
@@ -40,9 +41,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-/// How long an arm waits for its one dialog. Long enough to open one after picking a name; short
+/// How long an arm waits for its one dialog when the settings file doesn't set one
+/// (`local.quickswitch.altTabAvalidTime`): long enough to open one after picking a name; short
 /// enough that an old click doesn't redirect a dialog opened much later.
-const ARM_FOR: Duration = Duration::from_secs(120);
+const ARM_FOR_DEFAULT_SECS: u64 = 120;
+/// The configured arm lifetime in seconds; 0 means [`ARM_FOR_DEFAULT_SECS`]. Read whenever the
+/// watcher checks, so a changed settings file applies to an arm already waiting.
+static ARM_SECS: AtomicU64 = AtomicU64::new(0);
 /// How often the foreground window is checked while a folder is armed.
 const POLL: Duration = Duration::from_millis(80);
 /// How long the dialog gets to put the keyboard in its address bar after Alt+D.
@@ -122,6 +127,29 @@ pub fn is_armed() -> bool {
     ARMED.lock().is_some()
 }
 
+/// Sets how long an arm waits for its dialog: `local.quickswitch.altTabAvalidTime`, in seconds.
+/// 0 uses the default (120 s); any other value is kept between 1 s and 24 h. An arm already
+/// waiting follows the new value.
+pub fn set_arm_seconds(secs: u64) {
+    let secs = if secs == 0 {
+        0
+    } else {
+        secs.clamp(1, 24 * 60 * 60)
+    };
+    ARM_SECS.store(secs, Ordering::Relaxed);
+    log::debug!("quick switch: an arm lasts {} s", arm_for().as_secs());
+}
+
+/// How long an arm waits for its dialog now.
+fn arm_for() -> Duration {
+    let secs = ARM_SECS.load(Ordering::Relaxed);
+    Duration::from_secs(if secs == 0 {
+        ARM_FOR_DEFAULT_SECS
+    } else {
+        secs
+    })
+}
+
 fn start() {
     STARTED.get_or_init(|| {
         crate::spawn_thread("quick-switch", worker);
@@ -160,7 +188,7 @@ fn worker() {
                     _ => break,
                 }
             }
-            if at.elapsed() >= ARM_FOR {
+            if at.elapsed() >= arm_for() {
                 log::debug!("quick switch: expired for {}", path.display());
                 clear(seq);
                 break;
